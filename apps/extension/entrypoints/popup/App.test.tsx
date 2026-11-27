@@ -14,6 +14,7 @@ import {
   getCategories,
   getPage,
   savePage,
+  setSyncState,
   updatePage,
   type SavePageInput,
 } from "../../lib/storage";
@@ -216,8 +217,100 @@ describe("popup connection status", () => {
     });
     render(<App />);
 
-    const status = await screen.findByLabelText("Server connection");
-    await waitFor(() => expect(status).toHaveTextContent("Connected as demo"));
-    expect(status).toHaveTextContent("pocket.example.org");
+    // The status element is replaced once the connection has loaded, so it is
+    // looked up again inside `waitFor`.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Server connection")).toHaveTextContent("Connected as demo"),
+    );
+    expect(screen.getByLabelText("Server connection")).toHaveTextContent("pocket.example.org");
+  });
+});
+
+/**
+ * The runtime API typed with the promise form of `sendMessage`. The browser
+ * types list several variants, and a spy would otherwise pick a callback one.
+ */
+function runtime() {
+  return fakeBrowser.runtime as unknown as {
+    sendMessage: (message: unknown) => Promise<unknown>;
+  };
+}
+
+describe("popup sync", () => {
+  /** Store a connection so the popup shows the sync controls. */
+  async function connect(): Promise<void> {
+    await fakeBrowser.storage.local.set({
+      "pocket:v1:connection": {
+        serverUrl: "https://pocket.example.org",
+        provider: "local",
+        user: { id: "u1", displayName: "anna" },
+        auth: { kind: "pocket", token: "pkt_abc", expiresAt: "2026-12-27T10:00:00Z" },
+        connectedAt: "2026-11-27T10:00:00Z",
+      },
+    });
+  }
+
+  it("shows how many pages wait and a sync state per card", async () => {
+    await connect();
+    await seedPage();
+    render(<App />);
+
+    expect(await screen.findByText("1 page to sync")).toBeInTheDocument();
+    expect(screen.getByText("Not synced")).toBeInTheDocument();
+  });
+
+  it("hides the sync state while no server is connected", async () => {
+    await seedPage();
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Test soup" });
+    expect(screen.queryByText("Not synced")).not.toBeInTheDocument();
+  });
+
+  it("asks the background worker to sync and shows the result", async () => {
+    await connect();
+    await seedPage();
+    const send = vi.spyOn(runtime(), "sendMessage").mockResolvedValue({
+      synced: 1,
+      failed: 0,
+      remaining: 0,
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Done: 1 synced.");
+    expect(send).toHaveBeenCalledWith({ type: "pocket:sync" });
+  });
+
+  it("shows why a sync stopped", async () => {
+    await connect();
+    vi.spyOn(runtime(), "sendMessage").mockResolvedValue({
+      synced: 0,
+      failed: 0,
+      remaining: 1,
+      error: "The server could not be reached. Try again later.",
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(/could not be reached/);
+  });
+
+  it("warns that deleting a synced page keeps it on the server", async () => {
+    await connect();
+    const page = await seedPage();
+    await setSyncState(
+      page.id,
+      { status: "synced", serverId: "s1", syncedAt: "x" },
+      page.updatedAt,
+    );
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/stays on the server/));
   });
 });

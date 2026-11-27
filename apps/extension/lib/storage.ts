@@ -31,6 +31,7 @@ import {
   type CategoryId,
   type PageSnapshot,
   type SavedPage,
+  type SyncState,
 } from "@project-pocket/shared";
 import { browser } from "wxt/browser";
 
@@ -312,14 +313,95 @@ function withOptionalMetadata(page: SavedPage, input: SavePageInput): SavedPage 
 }
 
 /**
+ * A new `updatedAt` that is always later than the previous one.
+ *
+ * Two changes within the same millisecond would otherwise get the same time.
+ * Sync then could not tell the versions apart (see `setSyncState`), and the
+ * server's "newer version wins" rule would treat the second as a repeat.
+ *
+ * @param previous the page's current `updatedAt`
+ * @returns now, or one millisecond after `previous` if that is later
+ */
+export function nextUpdatedAt(previous: string): string {
+  const now = Date.now();
+  const last = Date.parse(previous);
+  return new Date(Number.isNaN(last) || now > last ? now : last + 1).toISOString();
+}
+
+/**
+ * The sync state of a page after the user changed it.
+ *
+ * A synced page has a newer version now, so it must be uploaded again. Pages
+ * that were never synced (`local`), already waiting (`pending`) or failed
+ * (`error`, retried on every sync anyway) keep their state.
+ */
+export function afterEdit(sync: SyncState): SyncState {
+  return sync.status === "synced" ? { status: "pending" } : sync;
+}
+
+/** Whether the next sync should upload this page. */
+export function needsSync(page: SavedPage): boolean {
+  return page.sync.status !== "synced";
+}
+
+/**
+ * Store the result of uploading one page, unless the page changed meanwhile.
+ *
+ * The upload took a moment. If the user edited the page during that time, its
+ * `updatedAt` differs from the uploaded version, and marking it `synced` would
+ * hide the newer edit from the next sync. In that case nothing is written.
+ *
+ * @param id page that was uploaded
+ * @param sync new state (`synced` or `error`)
+ * @param uploadedUpdatedAt `updatedAt` of the version that was uploaded
+ * @returns `true` if the state was stored
+ */
+export async function setSyncState(
+  id: string,
+  sync: SyncState,
+  uploadedUpdatedAt: string,
+): Promise<boolean> {
+  const current = await getPage(id);
+  if (!current || current.updatedAt !== uploadedUpdatedAt) {
+    return false;
+  }
+  await writePage({ ...current, sync });
+  return true;
+}
+
+/**
+ * Mark every page as never synced.
+ *
+ * Called when the connection ends: a "synced" state belongs to the server it
+ * was uploaded to, and the next login may be another server or account.
+ * Uploading again is harmless, because the server merges pages by URL.
+ */
+export async function resetSyncStates(): Promise<void> {
+  const changed = (await getPages())
+    .filter((page) => page.sync.status !== "local")
+    .map((page) => ({ ...page, sync: { status: "local" } as SyncState }));
+  if (changed.length === 0) {
+    return;
+  }
+  try {
+    // One write for all pages: one storage event instead of one per page.
+    await browser.storage.local.set(
+      Object.fromEntries(changed.map((page) => [pageKey(page.id), page])),
+    );
+  } catch (error) {
+    throw new StorageError("Could not reset the sync state.", { cause: error });
+  }
+}
+
+/**
  * Save a page, updating an existing page with the same normalised URL.
  *
  * Repeated saves are deliberately an upsert:
  * - `id`, `savedAt`, tags and note are preserved;
  * - category, title, metadata and snapshot are refreshed;
  * - `updatedAt` changes, so the popup can show a repeated save as an update;
- * - `sync` is preserved in M1 (there are no synced pages yet; M2 will mark
- *   edited synced pages as pending).
+ * - a page that was already synced becomes `pending` again, so the next sync
+ *   uploads the new snapshot (see `afterEdit`).
  *
  * @throws StorageError for invalid input, oversized snapshots or write errors
  */
@@ -349,7 +431,8 @@ export async function savePage(input: SavePageInput): Promise<SavePageResult> {
         title: normalizeTitle(input.title, url),
         category: input.category,
         snapshot: input.snapshot,
-        updatedAt: now,
+        updatedAt: nextUpdatedAt(existing.updatedAt),
+        sync: afterEdit(existing.sync),
       },
       input,
     );
@@ -397,7 +480,8 @@ export async function updatePage(id: string, patch: PageUpdate): Promise<SavedPa
     ...(patch.category !== undefined ? { category: patch.category } : {}),
     ...(patch.tags !== undefined ? { tags: normalizeTags(patch.tags) } : {}),
     ...(patch.note !== undefined ? { note: normalizeNote(patch.note) } : {}),
-    updatedAt: new Date().toISOString(),
+    updatedAt: nextUpdatedAt(existing.updatedAt),
+    sync: afterEdit(existing.sync),
   };
 
   await writePage(updated);

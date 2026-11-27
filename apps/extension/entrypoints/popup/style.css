@@ -386,3 +386,26 @@ button:disabled {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Sync controls in the status line (ConnectionStatus.tsx). */
+.connection-status p {
+  margin: 0 0 6px;
+}
+
+.sync-row button {
+  padding: 4px 10px;
+}
+
+/* Sync state on each page card (PageCard.tsx). */
+.sync-synced {
+  color: var(--success);
+}
+
+.sync-pending,
+.sync-local {
+  color: var(--muted);
+}
+
+.sync-error {
+  color: var(--danger);
+}

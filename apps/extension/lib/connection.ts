@@ -28,6 +28,7 @@ import {
   type OidcConfig,
 } from "@project-pocket/shared/api";
 import { browser } from "wxt/browser";
+import { resetSyncStates } from "./storage";
 import {
   KeycloakError,
   endKeycloakSession,
@@ -385,15 +386,21 @@ export async function getAccessToken(
   return { connection: renewed, token: tokens.accessToken };
 }
 
-/** Remove the stored connection without telling the server. */
-async function clearConnection(): Promise<void> {
+/**
+ * Remove the stored connection without telling the server.
+ *
+ * Also resets every page to "not synced": the next login may be another server
+ * or account, which has none of these pages yet.
+ */
+export async function clearConnection(): Promise<void> {
   await browser.storage.local.remove(CONNECTION_KEY);
+  await resetSyncStates();
 }
 
 /**
  * Log out: end the session on the server (best effort), then forget it.
  *
- * Local data is never touched; saved pages stay in the extension.
+ * Saved pages stay in the extension; only their sync state is reset.
  */
 export async function disconnect(deps: ConnectionDeps = defaultDeps): Promise<void> {
   const connection = await getConnection();

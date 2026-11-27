@@ -18,9 +18,12 @@ import {
   getCategories,
   getPage,
   getPages,
+  needsSync,
   normalizeTags,
   normalizeUrl,
+  resetSyncStates,
   savePage,
+  setSyncState,
   updatePage,
   type SavePageInput,
 } from "./storage";
@@ -304,5 +307,78 @@ describe("categories", () => {
       "lyrics",
       "other",
     ]);
+  });
+});
+
+describe("sync state", () => {
+  /** Mark a page as synced, as a finished upload would. */
+  async function markSynced(id: string): Promise<void> {
+    const page = await getPage(id);
+    await setSyncState(id, { status: "synced", serverId: "s1", syncedAt: "x" }, page!.updatedAt);
+  }
+
+  it("marks a synced page as pending after an edit", async () => {
+    const { page } = await savePage(makeInput());
+    await markSynced(page.id);
+
+    await updatePage(page.id, { tags: ["new"] });
+
+    expect((await getPage(page.id))?.sync).toEqual({ status: "pending" });
+  });
+
+  it("marks a synced page as pending when it is saved again", async () => {
+    const { page } = await savePage(makeInput());
+    await markSynced(page.id);
+
+    await savePage(makeInput({ title: "Changed title" }));
+
+    expect((await getPage(page.id))?.sync).toEqual({ status: "pending" });
+  });
+
+  it("leaves never-synced pages local after an edit", async () => {
+    const { page } = await savePage(makeInput());
+
+    await updatePage(page.id, { note: "x" });
+
+    expect((await getPage(page.id))?.sync).toEqual({ status: "local" });
+  });
+
+  it("refuses a sync result for an outdated version", async () => {
+    const { page } = await savePage(makeInput());
+
+    const stored = await setSyncState(
+      page.id,
+      { status: "synced", serverId: "s1", syncedAt: "x" },
+      "2000-01-01T00:00:00.000Z",
+    );
+
+    expect(stored).toBe(false);
+    expect((await getPage(page.id))?.sync.status).toBe("local");
+  });
+
+  it("resets all pages to local in one go", async () => {
+    const first = (await savePage(makeInput())).page;
+    const second = (await savePage(makeInput({ url: "https://example.com/other" }))).page;
+    await markSynced(first.id);
+    await setSyncState(second.id, { status: "error", message: "x" }, second.updatedAt);
+
+    await resetSyncStates();
+
+    expect((await getPages()).map((page) => page.sync.status)).toEqual(["local", "local"]);
+    expect(needsSync(first)).toBe(true);
+  });
+
+  it("gives every change a later updatedAt, even within one millisecond", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z") });
+    try {
+      const { page } = await savePage(makeInput());
+      const first = await updatePage(page.id, { note: "one" });
+      const second = await updatePage(page.id, { note: "two" });
+
+      expect(first!.updatedAt > page.updatedAt).toBe(true);
+      expect(second!.updatedAt > first!.updatedAt).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

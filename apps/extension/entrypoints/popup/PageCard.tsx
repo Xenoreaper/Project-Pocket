@@ -27,6 +27,22 @@ interface PageCardProps {
   onRecategorise: (pageId: string, category: CategoryId) => Promise<void>;
   onSaveDetails: (pageId: string, details: { tags: string[]; note: string }) => Promise<boolean>;
   onDelete: (page: SavedPage) => Promise<void>;
+  /** Show the sync state; only meaningful while a server is connected. */
+  showSync: boolean;
+}
+
+/** Short label and explanation for each sync state. */
+function syncLabel(sync: SavedPage["sync"]): { text: string; title: string } {
+  switch (sync.status) {
+    case "synced":
+      return { text: "Synced", title: `On the server since ${sync.syncedAt}` };
+    case "pending":
+      return { text: "Changed", title: "Changed since the last sync" };
+    case "error":
+      return { text: "Sync failed", title: sync.message };
+    default:
+      return { text: "Not synced", title: "Not on the server yet" };
+  }
 }
 
 /** Show the host without `www.`, falling back to the raw URL if it is invalid. */
@@ -59,6 +75,7 @@ export default function PageCard({
   onRecategorise,
   onSaveDetails,
   onDelete,
+  showSync,
 }: PageCardProps) {
   const [editing, setEditing] = useState(false);
   const [tagsDraft, setTagsDraft] = useState(page.tags.join(", "));
@@ -110,6 +127,17 @@ export default function PageCard({
           </h2>
           <p className="page-card-meta">
             {hostFor(page.url)} · {formatSavedAt(page.savedAt)}
+            {showSync && (
+              <>
+                {" · "}
+                <span
+                  className={`sync-badge sync-${page.sync.status}`}
+                  title={syncLabel(page.sync).title}
+                >
+                  {syncLabel(page.sync).text}
+                </span>
+              </>
+            )}
           </p>
         </div>
       </div>
