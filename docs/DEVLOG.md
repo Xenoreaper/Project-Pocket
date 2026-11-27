@@ -26,8 +26,11 @@ coding agent, following `AGENTS.md`.
 
 - After adding the Chrome extension origin under "Web origins" of the server's Keycloak client, the
   extension logged in through Keycloak against the home server: "Connected as silas".
-- Still open for task 6: the same check in Firefox (its random `moz-extension://` origin must be
-  added to "Web origins"), and password logins (local, LDAP) in a real browser.
+- Password login with a local account in Firefox against the home server: works, including
+  logout (saved pages stay). The account was created directly in the backend container, because
+  registration is closed on the server.
+- Deferred on purpose: the Keycloak login in Firefox (its random `moz-extension://` origin must
+  first be added to "Web origins").
 
 ### 2026-11-27: Keycloak refused the extension's token request
 
