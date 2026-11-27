@@ -68,7 +68,8 @@ pocket.
       (`make integration-test`)
 - [x] Extension connection settings with local, Keycloak and LDAP login (Keycloak in Chromium and
       password login in Firefox against the home server; Keycloak in Firefox deferred)
-- [ ] Extension sync button with retry and conflict handling (no data loss offline)
+- [~] Extension sync button with retry and conflict handling (no data loss offline) (built and
+  unit-tested; manual test against the home server open)
 - [ ] Web app login (local, Keycloak and LDAP) and item list
 - [ ] M2 documentation: ADR for accounts and sync, `ARCHITECTURE.md` updated
 
@@ -158,6 +159,34 @@ starts.
 New feature ideas are added here as ready-to-paste GitHub issue drafts before they are implemented.
 Copy the title, description and acceptance criteria into GitHub Projects; do not implement directly
 from the backlog without agreeing on scope.
+
+### Automatic sync
+
+**Title:** `feat(extension): sync automatically after saving and on a timer`
+
+**Description:** M2 syncs only when the user clicks "Sync now". Pages saved while connected could be
+uploaded right away, and pending ones retried in the background.
+
+**Acceptance criteria:**
+
+- Saving a page while connected starts a sync in the background; failures stay visible on the card.
+- A periodic retry (`alarms` API, Chrome and Firefox) uploads pending pages, at most every 15 minutes.
+- Offline or logged out, nothing is attempted and nothing is lost.
+- Tests cover the trigger after saving, the timer and the offline case.
+
+### Delete synced pages on the server
+
+**Title:** `feat: delete a synced page on the server too`
+
+**Description:** Deleting a page in the extension keeps its server copy (M2). Users should be able
+to delete it on the server as well.
+
+**Acceptance criteria:**
+
+- `DELETE /api/items/{id}` removes only the caller's own item (404 for others).
+- The extension's delete dialog offers "also delete on the server" for synced pages.
+- A deletion made offline is sent with the next sync (stored as a tombstone).
+- Tests cover ownership, the offline case and a page re-saved after deletion.
 
 ### Filter by tag and sort in the popup
 

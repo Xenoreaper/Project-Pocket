@@ -224,6 +224,22 @@ the one the page shows.
 5. With the test LDAP server (README, "Test LDAP server in Docker"): log in as `demo` /
    `pocket-demo`. Expected: **Connected as demo** with "LDAP".
 
+### Sync saved pages
+
+While connected, the popup shows how many pages wait for a sync and a **Sync now** button. Each card
+shows its state: **Not synced**, **Changed** (edited since the last sync), **Synced** or
+**Sync failed** (hover for the reason). The sync runs in the background, so you can close the popup.
+
+**Smoke test for the sync** (both browsers, connected to a server):
+
+1. Save two pages, open the popup. Expected: "2 pages to sync", both cards "Not synced".
+2. Click **Sync now**. Expected: "Done: 2 synced.", both cards "Synced", "Everything is synced."
+3. Add a tag to one page. Expected: that card shows "Changed", "1 page to sync"; sync again.
+4. Check the server: `curl -s https://<server>/api/items -H "Authorization: Bearer <token>"`, or later
+   in the web app. Expected: both pages with the new tag.
+5. **Log out** in the settings. Expected: the cards no longer show a state; after logging in again
+   they show "Not synced", and a sync uploads them again without creating duplicates.
+
 ### Extension development
 
 WXT's `dev` mode wants to launch a browser, which is not possible from inside a container. The

@@ -149,6 +149,41 @@ The connection lives under `pocket:v1:connection` in `browser.storage.local`. Pa
 stored. Keycloak access tokens are renewed with the refresh token shortly before they expire; if
 Keycloak refuses the refresh, the connection is removed and the user logs in again.
 
+### Sync (M2, built)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant Popup
+    participant BG as Background worker
+    participant Local as storage.local
+    participant API as Pocket backend
+
+    User->>Popup: Sync now
+    Popup->>BG: runtime.sendMessage({type: "pocket:sync"})
+    BG->>Local: Pages with sync ≠ synced
+    loop one page at a time
+        BG->>API: POST /api/items (bearer token, renewed if needed)
+        API-->>BG: stored item (id, syncedAt)
+        BG->>Local: sync = synced, only if updatedAt is unchanged
+    end
+    BG-->>Popup: summary (synced, failed, remaining, error)
+```
+
+| Situation                     | Behaviour                                                          |
+| ----------------------------- | ------------------------------------------------------------------ |
+| Page edited after a sync      | `sync` becomes `pending`; `updatedAt` always increases             |
+| Page edited during its upload | stays unsynced and goes with the next sync                         |
+| Server refuses one page (4xx) | that page becomes `error` with the reason; the others continue     |
+| Offline or server fault (5xx) | sync stops; states stay unchanged; the next click continues        |
+| Login no longer valid (401)   | connection removed; the user logs in again                         |
+| Logout or expired login       | every page goes back to `local` (the next server has none of them) |
+| Page deleted locally          | stays on the server (M2); the delete dialog says so                |
+
+The sync runs in the background worker so it continues when the popup closes. Only one run happens
+at a time; a second click joins the running one.
+
 ## Local storage format (M1)
 
 `browser.storage.local` holds one JSON record per key:

@@ -10,17 +10,32 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 (accounts and sync). Backend done; extension can connect and log in (task 6).
+- **Milestone:** M2 (accounts and sync). Backend done; extension connects (task 6) and syncs
+  (tasks 7+8, built).
 - **Works:** saving pages locally (Chromium + Firefox); backend with local, Keycloak and LDAP login;
-  deployment on the home server; extension settings page with all three login ways (unit-tested,
-  Keycloak flow replayed against a real Keycloak).
-- **Next:** manual test of task 6 in Chromium and Firefox, then task 7 (sync).
-- **Open checks:** extension login in Firefox and password logins in a real browser; Chromium with
-  Keycloak against the home server works.
+  deployment on the home server; extension login (Keycloak in Chromium, password in Firefox,
+  against the home server); sync with "Sync now" (unit-tested).
+- **Next:** manual sync test against the home server, then task 9 (web app login and list).
+- **Open checks:** the sync in a real browser; the Keycloak login in Firefox (deferred).
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); do not trust logins or test
   results from it until the cause is found. The home server is not affected.
 
 ## Log
+
+### 2026-11-27: sync saved pages (M2 tasks 7+8)
+
+- "Sync now" in the popup sends a message to the background worker, which uploads every page that
+  is not synced yet, one by one (`apps/extension/lib/sync.ts`). Each successful page is marked
+  `synced` at once, so a stopped sync loses nothing. Only one sync runs at a time.
+- Rules: an edited synced page becomes `pending`; a page edited during its upload stays unsynced;
+  a refused page (4xx) is marked `error` and the others continue; offline or 5xx stops the run;
+  401 logs out; logout resets every page to `local`. Cards show the state, the delete dialog warns
+  that a synced page stays on the server.
+- A test found that two changes within one millisecond got the same `updatedAt`, so a page edited
+  during its upload could be marked synced. `updatedAt` now always increases (`nextUpdatedAt`).
+- Verified: 146 extension tests (27 new for sync, sync state and popup). Not verified yet: a sync
+  in a real browser against the home server.
+- Backlog: automatic sync, deleting synced pages on the server.
 
 ### 2026-11-27: first real extension login (Chromium, home server, Keycloak)
 
