@@ -186,6 +186,32 @@ export function readAuthorizationCode(redirectedTo: string, expectedState: strin
 }
 
 /**
+ * Explain a refused token request.
+ *
+ * "Invalid origin" (HTTP 403) means Keycloak does not accept requests from this
+ * extension's address. That is a Keycloak setting, not a wrong login, so the
+ * message names the address the admin must add under "Web origins".
+ */
+async function tokenErrorMessage(response: Response): Promise<string> {
+  let error: unknown;
+  try {
+    const body: unknown = await response.json();
+    error = isRecord(body) ? body.error : undefined;
+  } catch {
+    error = undefined;
+  }
+  if (response.status === 403 && error === "Invalid origin") {
+    return `Keycloak does not accept requests from this extension. Add ${extensionOrigin()} to "Web origins" of the Keycloak client.`;
+  }
+  return "Keycloak did not issue a token. Please log in again.";
+}
+
+/** The extension's own origin, e.g. `chrome-extension://<id>` or `moz-extension://<uuid>`. */
+export function extensionOrigin(): string {
+  return globalThis.location?.origin ?? "this extension's origin";
+}
+
+/**
  * POST a form to Keycloak's token endpoint and read the tokens.
  *
  * Used for the code exchange (step 4) and for renewing tokens later.
@@ -207,7 +233,7 @@ async function requestTokens(
     throw new KeycloakError("Keycloak could not be reached.", { cause: error, unreachable: true });
   }
   if (!response.ok) {
-    throw new KeycloakError("Keycloak did not issue a token. Please log in again.");
+    throw new KeycloakError(await tokenErrorMessage(response));
   }
 
   const body: unknown = await response.json();

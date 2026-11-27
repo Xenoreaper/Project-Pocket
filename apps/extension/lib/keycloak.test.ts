@@ -204,6 +204,19 @@ describe("loginWithKeycloak", () => {
   });
 });
 
+describe("token errors", () => {
+  it("names the origin to allow when Keycloak refuses it", async () => {
+    const fetchMock = vi.fn(async () => json({ error: "Invalid origin" }, 403));
+
+    const failure = refreshKeycloakTokens(`${ISSUER}/token`, "project-pocket", "r", {
+      fetch: fetchMock as unknown as typeof fetch,
+      now: () => NOW,
+    });
+
+    await expect(failure).rejects.toThrow(/Web origins/);
+  });
+});
+
 describe("refreshKeycloakTokens", () => {
   it("returns new tokens for a valid refresh token", async () => {
     const keycloak = fakeKeycloak();

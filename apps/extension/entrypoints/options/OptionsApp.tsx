@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AuthConfig } from "@project-pocket/shared/api";
 import { browser } from "wxt/browser";
+import { extensionOrigin } from "../../lib/keycloak";
 import {
   CONNECTION_KEY,
   disconnect,
@@ -253,8 +254,9 @@ export default function OptionsApp() {
               </button>
               {redirectAddress && (
                 <p className="form-hint">
-                  Keycloak must allow this redirect address in the client{" "}
-                  <code>{server.config.oidc.clientId}</code>: <code>{redirectAddress}*</code>
+                  The Keycloak client <code>{server.config.oidc.clientId}</code> must allow the
+                  redirect URI <code>{redirectAddress}*</code> and the web origin{" "}
+                  <code>{extensionOrigin()}</code>.
                 </p>
               )}
             </>
