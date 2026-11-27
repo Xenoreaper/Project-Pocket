@@ -88,27 +88,66 @@ does not read pages until the user asks it to save one.
 
 ### Extension modules
 
-| File                             | Responsibility                                                              |
-| -------------------------------- | --------------------------------------------------------------------------- |
-| `entrypoints/background.ts`      | Register menu/storage listeners, rebuild menu, dispatch menu clicks         |
-| `lib/context-menu.ts`            | Menu IDs, category parsing, parent/child menu construction                  |
-| `lib/capture.ts`                 | Self-contained page collector, metadata/JSON-LD/text extraction, limits     |
-| `lib/storage.ts`                 | Versioned CRUD, URL normalisation, duplicate upsert, categories, validation |
-| `lib/save-flow.ts`               | Capture → save → badge workflow, testable through dependency injection      |
-| `entrypoints/popup/App.tsx`      | Load pages, search/filter, mutations, custom category form                  |
-| `entrypoints/popup/PageCard.tsx` | One page card: open, recategorise, edit tags/note, delete                   |
+| File                                     | Responsibility                                                              |
+| ---------------------------------------- | --------------------------------------------------------------------------- |
+| `entrypoints/background.ts`              | Register menu/storage listeners, rebuild menu, dispatch menu clicks         |
+| `lib/context-menu.ts`                    | Menu IDs, category parsing, parent/child menu construction                  |
+| `lib/capture.ts`                         | Self-contained page collector, metadata/JSON-LD/text extraction, limits     |
+| `lib/storage.ts`                         | Versioned CRUD, URL normalisation, duplicate upsert, categories, validation |
+| `lib/save-flow.ts`                       | Capture → save → badge workflow, testable through dependency injection      |
+| `entrypoints/popup/App.tsx`              | Load pages, search/filter, mutations, custom category form                  |
+| `entrypoints/popup/PageCard.tsx`         | One page card: open, recategorise, edit tags/note, delete                   |
+| `entrypoints/popup/ConnectionStatus.tsx` | "Local only" or "Connected as …", link to the settings page                 |
+| `entrypoints/options/OptionsApp.tsx`     | Settings page: server address, login (password or Keycloak), logout         |
+| `lib/connection.ts`                      | Stored server connection, password login, token renewal, logout             |
+| `lib/keycloak.ts`                        | Keycloak login with PKCE via `identity.launchWebAuthFlow`, token refresh    |
 
 ### Permissions
 
-| Permission     | Why                                                      |
-| -------------- | -------------------------------------------------------- |
-| `storage`      | save and read the local pocket                           |
-| `contextMenus` | build "Save to Pocket ▸ category"                        |
-| `activeTab`    | temporary access to the page the user chose to save      |
-| `scripting`    | inject the capture function after the context-menu click |
+| Permission                  | Why                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------- |
+| `storage`                   | save and read the local pocket                                                         |
+| `contextMenus`              | build "Save to Pocket ▸ category"                                                      |
+| `activeTab`                 | temporary access to the page the user chose to save                                    |
+| `scripting`                 | inject the capture function after the context-menu click                               |
+| `identity`                  | open Keycloak's login window and catch its redirect (M2)                               |
+| `optional_host_permissions` | ask, when connecting, for access to exactly the server's (and Keycloak's) address (M2) |
 
-No host permissions, no `tabs`, no notifications. Firefox and Chrome both support these APIs. The
-extension never uses `chrome.*` directly; WXT exposes the cross-browser `browser.*` object.
+No permanent host permissions, no `tabs`, no notifications. Firefox and Chrome both support these
+APIs. The extension never uses `chrome.*` directly; WXT exposes the cross-browser `browser.*`
+object. Chrome gets a fixed public `key` in its manifest, so the extension ID (and with it the
+Keycloak redirect address) is the same on every machine.
+
+### Server connection (M2, built)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant Opt as Settings page
+    participant API as Pocket backend
+    participant KC as Keycloak
+
+    User->>Opt: Enter server address
+    Opt->>User: Browser asks for access to this address
+    Opt->>API: GET /api/auth/config
+    API-->>Opt: provider + Keycloak issuer (if any)
+    alt Password (local or LDAP)
+        User->>Opt: Username + password
+        Opt->>API: POST /api/auth/login
+        API-->>Opt: Pocket token (pkt_…)
+    else Keycloak
+        Opt->>KC: identity.launchWebAuthFlow (PKCE)
+        User->>KC: Logs in on Keycloak's page
+        KC-->>Opt: Code → token exchange → access + refresh token
+        Opt->>API: GET /api/auth/me (token accepted?)
+    end
+    Opt->>Opt: Store pocket:v1:connection
+```
+
+The connection lives under `pocket:v1:connection` in `browser.storage.local`. Passwords are never
+stored. Keycloak access tokens are renewed with the refresh token shortly before they expire; if
+Keycloak refuses the refresh, the connection is removed and the user logs in again.
 
 ## Local storage format (M1)
 

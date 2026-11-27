@@ -10,18 +10,46 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 (accounts and sync). Backend side done, including LDAP; clients still open.
-- **Works:** saving pages locally in the extension (Chromium + Firefox); backend with local
-  accounts, Keycloak login and LDAP login (checked against real servers by
-  `make integration-test`), item sync API; deployment on the home server.
-- **Next:** task 6, the extension's connection settings and login.
-- **Open checks:** LDAP is not on the home server; no browser login yet (no client has one); the
-  sync flow has no client yet.
-- **Open risk:** password checks failed sporadically on one laptop on 2026-11-16 (see the log
-  entry); the home server is not affected.
-- **Known gap:** `.env.example` lacks `KEYCLOAK_PORT` and `KEYCLOAK_ADMIN_PASSWORD`.
+- **Milestone:** M2 (accounts and sync). Backend done; extension can connect and log in (task 6).
+- **Works:** saving pages locally (Chromium + Firefox); backend with local, Keycloak and LDAP login;
+  deployment on the home server; extension settings page with all three login ways (unit-tested,
+  Keycloak flow replayed against a real Keycloak).
+- **Next:** manual test of task 6 in Chromium and Firefox, then task 7 (sync).
+- **Open checks:** the extension login has not run in a real browser yet; the home server's realm
+  needs the extension's redirect addresses added by hand.
+- **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); do not trust logins or test
+  results from it until the cause is found. The home server is not affected.
 
 ## Log
+
+### 2026-11-27: login failed on the laptop: the machine miscomputes Argon2
+
+- The manual test of task 6 failed with "Wrong username or password" for the correct password.
+  Cause: on this one laptop, Argon2 gives different results for identical input (up to 19 of 100
+  runs, on the host and in Docker, at times even single-threaded); a fresh hash failed its own check
+  42 of 100 times, and a tool crashed with a segmentation fault the same day. The stored hash of the
+  test user was therefore wrong from the start. The home server passed the same check (500 of 500).
+- Conclusion: an unstable machine (memory or CPU, or the kernel 7.3.x), not a code bug. No code
+  change; the extension login is tested against the home server or another machine instead.
+- Added a show/hide ("eye") button to the password field of the settings page, with a test.
+
+### 2026-11-27: extension connects to a server (M2 task 6)
+
+- Settings page (`entrypoints/options/`, opens in a tab) and a status line in the popup. The user
+  enters the server address; the browser asks for access to exactly that address
+  (`optional_host_permissions`), then the page shows the login the server offers.
+- Password login (local accounts and LDAP) stores the Pocket token. Keycloak login runs with PKCE
+  through `identity.launchWebAuthFlow`; the access token is renewed shortly before expiry, and a
+  refused refresh removes the connection. Logout ends the session at the server or Keycloak (best
+  effort) and never touches saved pages.
+- Chrome gets a fixed public `key`, so the extension ID and its Keycloak redirect address are equal
+  on every machine. Both realm files allow the Chrome and Firefox redirect addresses.
+- Verified: 117 extension tests (44 new for connection and Keycloak, 11 for the pages), realm tests,
+  built manifests of both browsers, and a replay of the extension's Keycloak flow against the real
+  test Keycloak: both redirect addresses accepted, a foreign one refused, wrong PKCE verifier
+  refused, token exchange and refresh work, backend accepts the token, refresh refused after logout.
+- Not verified: a login in a real Chromium or Firefox (manual smoke test in the README), and the
+  Firefox redirect address, which is computed from the add-on ID and not yet seen in Firefox.
 
 ### 2026-11-16: LDAP login, contract, integration and coverage tests
 

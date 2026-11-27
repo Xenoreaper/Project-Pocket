@@ -182,6 +182,45 @@ browser stores, some PDF viewers) cannot be injected.
 To check for errors, open the extension's console: the **service worker** link on the extension card
 in `chrome://extensions`, or **Inspect** in `about:debugging` for Firefox.
 
+### Connect the extension to a server
+
+Optional; saving pages works without it. The popup shows **Local only. Connect to a server**, which
+opens the settings page in a tab.
+
+1. Enter the server address (for example `https://pocket.example.org` or `http://localhost:3000`)
+   and click **Continue**. The browser asks for access to exactly this address; allow it.
+2. Log in. The page shows what the server offers:
+   - **Pocket account** or **Directory (LDAP) account**: username and password;
+   - **Log in with Keycloak**: opens Keycloak's login in a window. The browser asks once more, for
+     access to Keycloak's address.
+3. The page and the popup show **Connected as …**. **Log out** forgets the connection; saved pages
+   stay.
+
+The extension has a fixed ID in both browsers, so its Keycloak redirect addresses are the same on
+every machine. Both realm files already allow them; an existing Keycloak needs them added once
+(`docs/DEPLOYMENT.md`, section 5):
+
+```text
+https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*
+https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*
+```
+
+The settings page also shows the redirect address of the browser it runs in. If it differs from the
+list above, use the one the page shows.
+
+**Smoke test for the connection** (both browsers, local stack running):
+
+1. Settings page → `http://localhost:3000` → **Continue** → allow access. Expected: a login form.
+2. Log in with a local account. There is no sign-up page yet; create one with
+   `curl -s http://localhost:8000/api/auth/register -H 'Content-Type: application/json' -d '{"username":"anna","password":"correct-horse-battery"}'`.
+   Expected: **Connected as anna** on the page and in the popup.
+3. **Log out**. Expected: the address form again; saved pages are still in the popup.
+4. With the test Keycloak (`docker compose --profile keycloak up -d`, `.env` as in "Test Keycloak in
+   Docker"): **Log in with Keycloak**, allow access, log in as `demo` / `pocket-demo`. Expected:
+   **Connected as demo**.
+5. With the test LDAP server (README, "Test LDAP server in Docker"): log in as `demo` /
+   `pocket-demo`. Expected: **Connected as demo** with "LDAP".
+
 ### Extension development
 
 WXT's `dev` mode wants to launch a browser, which is not possible from inside a container. The
