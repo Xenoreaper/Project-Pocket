@@ -66,8 +66,8 @@ pocket.
       on the home server yet)
 - [x] Integration test against a throwaway Docker stack, with Keycloak and LDAP
       (`make integration-test`)
-- [~] Extension connection settings with local, Keycloak and LDAP login (built; manual test in
-  Chromium and Firefox open)
+- [~] Extension connection settings with local, Keycloak and LDAP login (Keycloak login works in
+  Chromium against the home server; Firefox and password logins in a browser open)
 - [ ] Extension sync button with retry and conflict handling (no data loss offline)
 - [ ] Web app login (local, Keycloak and LDAP) and item list
 - [ ] M2 documentation: ADR for accounts and sync, `ARCHITECTURE.md` updated

@@ -15,12 +15,30 @@ coding agent, following `AGENTS.md`.
   deployment on the home server; extension settings page with all three login ways (unit-tested,
   Keycloak flow replayed against a real Keycloak).
 - **Next:** manual test of task 6 in Chromium and Firefox, then task 7 (sync).
-- **Open checks:** the extension login has not run in a real browser yet; the home server's realm
-  needs the extension's redirect addresses added by hand.
+- **Open checks:** extension login in Firefox and password logins in a real browser; Chromium with
+  Keycloak against the home server works.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); do not trust logins or test
   results from it until the cause is found. The home server is not affected.
 
 ## Log
+
+### 2026-11-27: first real extension login (Chromium, home server, Keycloak)
+
+- After adding the Chrome extension origin under "Web origins" of the server's Keycloak client, the
+  extension logged in through Keycloak against the home server: "Connected as silas".
+- Still open for task 6: the same check in Firefox (its random `moz-extension://` origin must be
+  added to "Web origins"), and password logins (local, LDAP) in a real browser.
+
+### 2026-11-27: Keycloak refused the extension's token request
+
+- First real test on the home server: the Keycloak window worked, but the code exchange failed.
+  Cause: the browser sends the extension's origin with the token request, and Keycloak answers
+  `403 Invalid origin` for an origin missing from the client's "Web origins". The earlier replay
+  script sent no origin, so it missed this.
+- Both realms now allow `chrome-extension://loefomnnakopgagmmkoejlmcaekccedf`; verified against the
+  test Keycloak (that origin gets a token, another one still 403). Firefox origins are random per
+  install, so the settings page shows the origin to add, and a 403 now says exactly that.
+- The home server's realm needs the Chrome origin (and each Firefox origin) added by hand.
 
 ### 2026-11-27: login failed on the laptop: the machine miscomputes Argon2
 

@@ -205,8 +205,11 @@ https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*
 https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*
 ```
 
-The settings page also shows the redirect address of the browser it runs in. If it differs from the
-list above, use the one the page shows.
+Keycloak also checks the origin of the token request. Both realm files allow the Chrome extension
+(`chrome-extension://loefomnnakopgagmmkoejlmcaekccedf`). Firefox has a random origin per
+installation: the settings page shows it, and it must be added under **Web origins** of the Keycloak
+client. The page also shows the browser's redirect address; if it differs from the list above, use
+the one the page shows.
 
 **Smoke test for the connection** (both browsers, local stack running):
 
