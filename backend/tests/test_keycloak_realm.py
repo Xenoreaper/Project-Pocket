@@ -18,6 +18,13 @@ DOCKER_DIR = Path(__file__).resolve().parents[2] / "docker"
 TEST_REALM = DOCKER_DIR / "keycloak" / "pocket-realm.json"
 SERVER_REALM = DOCKER_DIR / "server" / "keycloak" / "pocket-realm.json"
 
+# The browser extension's redirect addresses. They are the same everywhere,
+# because the extension has a fixed ID in both browsers (apps/extension/wxt.config.ts).
+EXTENSION_REDIRECTS = [
+    "https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*",
+    "https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*",
+]
+
 
 def load_realm(path: Path) -> dict[str, Any]:
     """Read one realm file."""
@@ -59,7 +66,9 @@ def test_test_realm_redirects_only_to_the_local_web_app() -> None:
     client = pocket_client(load_realm(TEST_REALM))
 
     for uri in client["redirectUris"]:
-        assert uri.startswith(("http://localhost:3000/", "http://localhost:5173/"))
+        assert uri in EXTENSION_REDIRECTS or uri.startswith(
+            ("http://localhost:3000/", "http://localhost:5173/")
+        )
 
 
 def test_demo_user_can_log_in_without_extra_steps() -> None:
@@ -89,4 +98,10 @@ def test_server_realm_redirects_only_to_the_configured_web_app() -> None:
     """The address comes from POCKET_PUBLIC_URL, so no domain is hard-coded."""
     client = pocket_client(load_realm(SERVER_REALM))
 
-    assert client["redirectUris"] == ["${POCKET_PUBLIC_URL}/*"]
+    assert client["redirectUris"] == ["${POCKET_PUBLIC_URL}/*", *EXTENSION_REDIRECTS]
+
+
+@pytest.mark.parametrize("path", [TEST_REALM, SERVER_REALM], ids=["test", "server"])
+def test_both_realms_allow_the_extension(path: Path) -> None:
+    """Without these addresses Keycloak refuses the extension's login window."""
+    assert set(EXTENSION_REDIRECTS) <= set(pocket_client(load_realm(path))["redirectUris"])
