@@ -8,6 +8,7 @@
  *
  * UI structure:
  * - header with the saved-page count;
+ * - the server connection status (login happens on the settings page);
  * - search + category filter chips;
  * - one `PageCard` per page (open, recategorise, edit tags/note, delete);
  * - a small form for creating custom categories.
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import type { CategoryDefinition, CategoryId, SavedPage } from "@project-pocket/shared";
 import { browser } from "wxt/browser";
 import { addCategory, deletePage, getCategories, getPages, updatePage } from "../../lib/storage";
+import ConnectionStatus from "./ConnectionStatus";
 import PageCard from "./PageCard";
 
 /** Filter value that matches every category. */
@@ -208,6 +210,8 @@ export default function App() {
           {pages.length}
         </span>
       </header>
+
+      <ConnectionStatus />
 
       <section className="search" aria-label="Search and filter">
         <label className="field-label" htmlFor="page-search">

@@ -1,0 +1,318 @@
+/**
+ * Settings page: connect the extension to a Pocket server.
+ *
+ * Flow:
+ * 1. The user enters the server address. The browser asks for permission to
+ *    reach exactly that address, then the page asks the server which login it
+ *    offers (`GET /api/auth/config`).
+ * 2. Depending on the answer, the page shows a username/password form (local
+ *    accounts, LDAP) and/or a "Log in with Keycloak" button.
+ * 3. After a login it shows "Connected as …" and a logout button.
+ *
+ * All network and storage work happens in `lib/connection.ts`; this component
+ * only holds form state and shows results.
+ */
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { AuthConfig } from "@project-pocket/shared/api";
+import { browser } from "wxt/browser";
+import {
+  CONNECTION_KEY,
+  disconnect,
+  fetchAuthConfig,
+  getConnection,
+  isUnencrypted,
+  loginWithKeycloakAccount,
+  loginWithPassword,
+  normalizeServerUrl,
+  requestAccess,
+  type ServerConnection,
+} from "../../lib/connection";
+
+/** A server that answered `GET /api/auth/config`. */
+interface CheckedServer {
+  serverUrl: string;
+  config: AuthConfig;
+}
+
+/** Turn an unknown thrown value into a message for the page. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Something went wrong. Please try again.";
+}
+
+/**
+ * The extension's redirect address for Keycloak. Admins must allow it in the
+ * Keycloak client, so the page shows it. `undefined` if the API is missing.
+ */
+function keycloakRedirectAddress(): string | undefined {
+  try {
+    return browser.identity.getRedirectURL();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ask for access; a browser error counts as "not granted". */
+async function askAccess(addresses: string[]): Promise<boolean> {
+  try {
+    return await requestAccess(addresses);
+  } catch {
+    return false;
+  }
+}
+
+/** The settings page component. */
+export default function OptionsApp() {
+  // `undefined` while loading, `null` when not connected.
+  const [connection, setConnection] = useState<ServerConnection | null | undefined>(undefined);
+  const [address, setAddress] = useState("");
+  const [server, setServer] = useState<CheckedServer | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  // Whether the password field shows plain text (the "eye" button).
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /** Read the stored connection again. */
+  const loadConnection = useCallback(async (): Promise<void> => {
+    try {
+      setConnection((await getConnection()) ?? null);
+    } catch (loadError) {
+      setError(errorMessage(loadError));
+      setConnection(null);
+    }
+  }, []);
+
+  // Load once on mount, and again whenever the connection record changes
+  // (for example when an expired Keycloak login removes it in the background).
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async storage loader
+    void loadConnection();
+    const onChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes) => {
+      if (CONNECTION_KEY in changes) {
+        void loadConnection();
+      }
+    };
+    browser.storage.onChanged.addListener(onChanged);
+    return () => browser.storage.onChanged.removeListener(onChanged);
+  }, [loadConnection]);
+
+  /** Step 1: check the address and ask the server for its login options. */
+  async function handleCheckServer(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setError(null);
+    let serverUrl: string;
+    try {
+      serverUrl = normalizeServerUrl(address);
+    } catch (addressError) {
+      setError(errorMessage(addressError));
+      return;
+    }
+
+    // The permission prompt must come before any other `await` (see requestAccess).
+    if (!(await askAccess([serverUrl]))) {
+      setError("Without access to this address the extension cannot reach the server.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      setServer({ serverUrl, config: await fetchAuthConfig(serverUrl) });
+    } catch (checkError) {
+      setError(errorMessage(checkError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Step 2a: log in with username and password (local account or LDAP). */
+  async function handlePasswordLogin(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!server) return;
+    setError(null);
+    setBusy(true);
+    try {
+      setConnection(
+        await loginWithPassword(server.serverUrl, server.config.provider, { username, password }),
+      );
+      setServer(null);
+    } catch (loginError) {
+      setError(errorMessage(loginError));
+    } finally {
+      // The password is never kept longer than needed, and hidden again.
+      setPassword("");
+      setShowPassword(false);
+      setBusy(false);
+    }
+  }
+
+  /** Step 2b: log in through Keycloak's own login page. */
+  async function handleKeycloakLogin(): Promise<void> {
+    const oidc = server?.config.oidc;
+    if (!server || !oidc) return;
+    setError(null);
+
+    // The extension talks to Keycloak's token endpoint, so it needs access to
+    // Keycloak's address too. Again the first `await` after the click.
+    if (!(await askAccess([oidc.issuer]))) {
+      setError("Without access to Keycloak's address the login cannot finish.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      setConnection(await loginWithKeycloakAccount(server.serverUrl, oidc));
+      setServer(null);
+    } catch (loginError) {
+      setError(errorMessage(loginError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Log out. Saved pages stay in the extension. */
+  async function handleDisconnect(): Promise<void> {
+    setError(null);
+    setBusy(true);
+    try {
+      await disconnect();
+      setConnection(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const redirectAddress = keycloakRedirectAddress();
+  const passwordLabel =
+    server?.config.provider === "ldap" ? "Directory (LDAP) account" : "Pocket account";
+
+  return (
+    <main className="options">
+      <h1>Server connection</h1>
+      <p className="muted">
+        Saving pages works without a server. Connect one to sync your pocket later.
+      </p>
+
+      {error !== null && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {connection === undefined && <p className="muted">Loading…</p>}
+
+      {connection && (
+        <section aria-labelledby="connected-title">
+          <h2 id="connected-title">Connected</h2>
+          <p className="success">
+            Connected as <strong>{connection.user.displayName}</strong>
+          </p>
+          <p className="muted">
+            {connection.serverUrl} ·{" "}
+            {connection.provider === "keycloak" ? "Keycloak" : passwordLabelFor(connection)}
+          </p>
+          <button type="button" onClick={() => void handleDisconnect()} disabled={busy}>
+            Log out
+          </button>
+        </section>
+      )}
+
+      {connection === null && (
+        <section aria-labelledby="server-title">
+          <h2 id="server-title">1. Server address</h2>
+          <form onSubmit={(event) => void handleCheckServer(event)}>
+            <label htmlFor="server-address">Address of your Pocket server</label>
+            <input
+              id="server-address"
+              value={address}
+              onChange={(event) => {
+                setAddress(event.target.value);
+                // A new address invalidates the login options of the old one.
+                setServer(null);
+              }}
+              placeholder="https://pocket.example.org"
+              autoComplete="url"
+            />
+            <div className="form-actions">
+              <button type="submit" disabled={busy || !address.trim()}>
+                Continue
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {connection === null && server && (
+        <section aria-labelledby="login-title">
+          <h2 id="login-title">2. Log in</h2>
+
+          {server.config.oidc && (
+            <>
+              <button type="button" onClick={() => void handleKeycloakLogin()} disabled={busy}>
+                Log in with Keycloak
+              </button>
+              {redirectAddress && (
+                <p className="form-hint">
+                  Keycloak must allow this redirect address in the client{" "}
+                  <code>{server.config.oidc.clientId}</code>: <code>{redirectAddress}*</code>
+                </p>
+              )}
+            </>
+          )}
+
+          <form onSubmit={(event) => void handlePasswordLogin(event)} aria-label={passwordLabel}>
+            <h3>
+              {server.config.oidc ? `Or with a ${passwordLabel.toLowerCase()}` : passwordLabel}
+            </h3>
+            {isUnencrypted(server.serverUrl) && (
+              <p className="warning" role="note">
+                This address is not encrypted (http). Your password would be readable on the
+                network.
+              </p>
+            )}
+            <label htmlFor="login-username">Username</label>
+            <input
+              id="login-username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+            />
+            <label htmlFor="login-password">Password</label>
+            <div className="password-field">
+              <input
+                id="login-password"
+                // Switching the type between "password" and "text" is how the
+                // browser hides or shows what was typed.
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="eye-button"
+                onClick={() => setShowPassword((shown) => !shown)}
+                // aria-pressed tells screen readers whether the toggle is on.
+                aria-pressed={showPassword}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? "🙈" : "👁"}
+              </button>
+            </div>
+            <div className="form-actions">
+              <button type="submit" disabled={busy || !username.trim() || !password}>
+                {busy ? "Logging in…" : "Log in"}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+    </main>
+  );
+}
+
+/** Human-readable name of a password-based login. */
+function passwordLabelFor(connection: ServerConnection): string {
+  return connection.provider === "ldap" ? "LDAP" : "Pocket account";
+}

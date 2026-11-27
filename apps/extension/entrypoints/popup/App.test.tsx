@@ -192,3 +192,32 @@ describe("popup App", () => {
     expect(page.category).toBe(custom.id);
   });
 });
+
+describe("popup connection status", () => {
+  it("shows that the pocket is local only and links to the settings", async () => {
+    const open = vi.spyOn(fakeBrowser.runtime, "openOptionsPage").mockResolvedValue(undefined);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Connect to a server" }));
+
+    expect(screen.getByText("Local only.")).toBeInTheDocument();
+    expect(open).toHaveBeenCalled();
+  });
+
+  it("shows who is connected to which server", async () => {
+    await fakeBrowser.storage.local.set({
+      "pocket:v1:connection": {
+        serverUrl: "https://pocket.example.org",
+        provider: "keycloak",
+        user: { id: "u1", displayName: "demo" },
+        auth: { kind: "pocket", token: "pkt_abc", expiresAt: "2026-12-27T10:00:00Z" },
+        connectedAt: "2026-11-27T10:00:00Z",
+      },
+    });
+    render(<App />);
+
+    const status = await screen.findByLabelText("Server connection");
+    await waitFor(() => expect(status).toHaveTextContent("Connected as demo"));
+    expect(status).toHaveTextContent("pocket.example.org");
+  });
+});
