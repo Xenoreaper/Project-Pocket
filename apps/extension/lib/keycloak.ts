@@ -34,6 +34,8 @@ export interface KeycloakEndpoints {
   tokenEndpoint: string;
   /** Ends the Keycloak session on logout; `null` if Keycloak does not offer it. */
   endSessionEndpoint: string | null;
+  /** Revokes a single token on logout (RFC 7009); `null` if not offered. */
+  revocationEndpoint: string | null;
 }
 
 /** Everything the login needs from the outside world. */
@@ -137,6 +139,8 @@ export async function discoverEndpoints(
     tokenEndpoint: body.token_endpoint,
     endSessionEndpoint:
       typeof body.end_session_endpoint === "string" ? body.end_session_endpoint : null,
+    revocationEndpoint:
+      typeof body.revocation_endpoint === "string" ? body.revocation_endpoint : null,
   };
 }
 
@@ -150,8 +154,11 @@ export function buildAuthorizationUrl(
     response_type: "code",
     client_id: params.clientId,
     redirect_uri: params.redirectUri,
-    // "openid" makes it an OpenID Connect login; nothing else is needed.
-    scope: "openid",
+    // "openid" makes it an OpenID Connect login. "offline_access" asks for an
+    // offline refresh token: a normal one dies with Keycloak's session after
+    // 30 idle minutes, which would log the extension out between two syncs.
+    // An offline token lasts until the user logs out (it is revoked then).
+    scope: "openid offline_access",
     state: params.state,
     code_challenge: params.challenge,
     code_challenge_method: "S256",
@@ -330,20 +337,34 @@ export function refreshKeycloakTokens(
 }
 
 /**
- * End the Keycloak session. Best effort: a failure is ignored, because the
- * local logout must work even when Keycloak is down.
+ * Invalidate the extension's refresh token at Keycloak on logout.
+ *
+ * Revocation is preferred: it reliably ends an offline token. Connections
+ * stored before revocation was supported only know the end-session endpoint.
+ * Best effort: a failure is ignored, because the local logout must work even
+ * when Keycloak is down.
+ *
+ * @param endpoints where to send the request; nothing happens if both are null
  */
 export async function endKeycloakSession(
-  endSessionEndpoint: string,
+  endpoints: { revocationEndpoint?: string | null; endSessionEndpoint: string | null },
   clientId: string,
   refreshToken: string,
   fetchFn: typeof fetch,
 ): Promise<void> {
+  // `Record<string, string>` is the shape URLSearchParams accepts.
+  const form: Record<string, string> = endpoints.revocationEndpoint
+    ? { client_id: clientId, token: refreshToken, token_type_hint: "refresh_token" }
+    : { client_id: clientId, refresh_token: refreshToken };
+  const url = endpoints.revocationEndpoint ?? endpoints.endSessionEndpoint;
+  if (!url) {
+    return;
+  }
   try {
-    await fetchFn(endSessionEndpoint, {
+    await fetchFn(url, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: clientId, refresh_token: refreshToken }).toString(),
+      body: new URLSearchParams(form).toString(),
     });
   } catch {
     // Ignored on purpose, see above.

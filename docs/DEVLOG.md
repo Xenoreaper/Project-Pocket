@@ -22,6 +22,19 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-11-27: Keycloak logged the extension out after 30 idle minutes
+
+- Browser test: in Chromium the connection was gone after a while. Cause: a normal Keycloak refresh
+  token dies with Keycloak's session after 30 idle minutes; the next sync then failed to renew the
+  token and logged out (and reset the sync states), as designed for a refused refresh.
+- Fix: the extension asks for `offline_access`. The offline refresh token lasts until logout (30 days
+  idle by default) and is revoked on logout via the revocation endpoint. The test realm's demo user
+  now has the default roles, which include `offline_access`.
+- Verified against the test Keycloak: offline token issued (30 days), revoked on logout, refused
+  afterwards. 147 extension tests, 13 realm tests.
+- Open: Firefox showed a red "!" badge when saving and 0 pages; cause not found yet (console output
+  requested).
+
 ### 2026-11-27: sync saved pages (M2 tasks 7+8)
 
 - "Sync now" in the popup sends a message to the background worker, which uploads every page that

@@ -332,7 +332,24 @@ describe("disconnect", () => {
     expect(await getConnection()).toBeUndefined();
   });
 
-  it("ends the Keycloak session with the refresh token", async () => {
+  it("revokes the Keycloak refresh token on logout", async () => {
+    await storeConnection({
+      ...keycloakAuth(NOW + 60_000),
+      revocationEndpoint: `${ISSUER}/protocol/openid-connect/revoke`,
+    } as ServerConnection["auth"]);
+    const fetchMock = fakeFetch({ "/revoke": new Response(null, { status: 200 }) });
+
+    await disconnect(deps(fetchMock));
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    const body = new URLSearchParams(String(init?.body));
+    expect(String(url)).toMatch(/\/revoke$/);
+    expect(body.get("token")).toBe("old-refresh");
+    expect(body.get("token_type_hint")).toBe("refresh_token");
+    expect(await getConnection()).toBeUndefined();
+  });
+
+  it("ends the session of an older stored login without a revocation endpoint", async () => {
     await storeConnection(keycloakAuth(NOW + 60_000));
     const fetchMock = fakeFetch({ "/logout": new Response(null, { status: 204 }) });
 

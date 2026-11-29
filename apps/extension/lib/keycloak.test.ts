@@ -122,7 +122,7 @@ describe("PKCE helpers", () => {
       response_type: "code",
       client_id: "project-pocket",
       redirect_uri: REDIRECT_URI,
-      scope: "openid",
+      scope: "openid offline_access",
       state: "s1",
       code_challenge: "c1",
       code_challenge_method: "S256",

@@ -40,7 +40,8 @@
           "value": "pocket-demo",
           "temporary": false
         }
-      ]
+      ],
+      "realmRoles": ["default-roles-pocket"]
     }
   ]
 }

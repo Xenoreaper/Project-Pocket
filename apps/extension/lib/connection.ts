@@ -51,6 +51,8 @@ export type ServerAuth =
       clientId: string;
       tokenEndpoint: string;
       endSessionEndpoint: string | null;
+      /** Missing in connections stored before revocation was supported. */
+      revocationEndpoint?: string | null;
       accessToken: string;
       /** Milliseconds since 1970, like `Date.now()`. */
       accessExpiresAt: number;
@@ -329,6 +331,7 @@ export async function loginWithKeycloakAccount(
       clientId: oidc.clientId,
       tokenEndpoint: endpoints.tokenEndpoint,
       endSessionEndpoint: endpoints.endSessionEndpoint,
+      revocationEndpoint: endpoints.revocationEndpoint,
       ...tokens,
     },
     connectedAt: new Date(deps.now()).toISOString(),
@@ -412,13 +415,8 @@ export async function disconnect(deps: ConnectionDeps = defaultDeps): Promise<vo
           method: "POST",
           headers: { Authorization: `Bearer ${auth.token}` },
         });
-      } else if (auth.endSessionEndpoint) {
-        await endKeycloakSession(
-          auth.endSessionEndpoint,
-          auth.clientId,
-          auth.refreshToken,
-          deps.fetch,
-        );
+      } else {
+        await endKeycloakSession(auth, auth.clientId, auth.refreshToken, deps.fetch);
       }
     } catch {
       // The server may be offline; logging out locally must still work.

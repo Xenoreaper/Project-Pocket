@@ -80,6 +80,8 @@ def test_demo_user_can_log_in_without_extra_steps() -> None:
     assert demo["emailVerified"] is True
     assert demo["credentials"][0]["temporary"] is False
     assert not demo.get("requiredActions")
+    # The default roles include offline_access, which the extension's login asks for.
+    assert "default-roles-pocket" in demo["realmRoles"]
 
 
 def test_server_realm_ships_no_accounts() -> None:
