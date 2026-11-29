@@ -68,8 +68,8 @@ pocket.
       (`make integration-test`)
 - [x] Extension connection settings with local, Keycloak and LDAP login (Keycloak in Chromium and
       password login in Firefox against the home server; Keycloak in Firefox deferred)
-- [~] Extension sync button with retry and conflict handling (no data loss offline) (built and
-  unit-tested; manual test against the home server open)
+- [x] Extension sync button with retry and conflict handling (no data loss offline) (tested in
+      Chromium and Firefox against the home server)
 - [ ] Web app login (local, Keycloak and LDAP) and item list
 - [ ] M2 documentation: ADR for accounts and sync, `ARCHITECTURE.md` updated
 
@@ -166,6 +166,10 @@ from the backlog without agreeing on scope.
 
 **Description:** M2 syncs only when the user clicks "Sync now". Pages saved while connected could be
 uploaded right away, and pending ones retried in the background.
+
+**Decided (2026-11-29):** the team wants this. Before starting, change `AGENTS.md` §6 ("Sync to the
+backend is an explicit, optional step") and the M2 acceptance criterion "sync is an explicit user
+action"; saving must still work offline and without an account.
 
 **Acceptance criteria:**
 

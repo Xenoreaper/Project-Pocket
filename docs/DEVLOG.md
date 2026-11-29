@@ -22,6 +22,17 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-11-29: sync tested in the browser
+
+- Chromium (Keycloak user) and Firefox (local account) against the home server: pages synced, an
+  edited page became "Changed" and was uploaded again, the offline case showed a clear message and
+  kept the change. The server held 3 and 2 pages for the two users, no duplicates, each user only
+  their own.
+- Firefox's red "!" came from a protected page (Firefox blocks extensions there, as Chrome does on
+  chrome:// pages); the error message now names those page types.
+- Still running: the long-term check (still connected after 30 idle minutes, with the offline token).
+- Decided: automatic sync will be built; `AGENTS.md` §6 must be changed first (backlog entry).
+
 ### 2026-11-27: Keycloak logged the extension out after 30 idle minutes
 
 - Browser test: in Chromium the connection was gone after a while. Cause: a normal Keycloak refresh
