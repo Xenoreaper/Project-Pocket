@@ -30,7 +30,8 @@ coding agent, following `AGENTS.md`.
   their own.
 - Firefox's red "!" came from a protected page (Firefox blocks extensions there, as Chrome does on
   chrome:// pages); the error message now names those page types.
-- Still running: the long-term check (still connected after 30 idle minutes, with the offline token).
+- Long-term check passed: after more than 30 idle minutes the extension was still connected and
+  synced (offline token).
 - Decided: automatic sync will be built; `AGENTS.md` §6 must be changed first (backlog entry).
 
 ### 2026-11-27: Keycloak logged the extension out after 30 idle minutes
