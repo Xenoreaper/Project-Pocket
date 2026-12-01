@@ -195,7 +195,10 @@ overview and links the issues.
 
 - One branch per issue, from an up-to-date `main`: `<type>/<issue>-<short-name>`, e.g.
   `feat/12-web-login`. Types as in Conventional Commits.
-- Push the branch to `hse` and open a pull request against `main` with `gh pr create`. Its
+- Push the branch to **both** remotes, `hse` (course repository, where the pull request lives) and
+  `origin` (our private repository, which must hold all progress too). Run each push as its own
+  command, never chained with `&&` or `;`: the guard hook reads the whole command line.
+- Open a pull request against `main` in the course repository with `gh pr create`. Its
   description follows §8 (summary, walkthrough, how to try it, test results, open questions), lists
   the manual checks the humans must do, and ends with `Closes #<n>`.
 - CI must be green. If `main` moved on, merge `main` into your branch (no rebase of pushed work).
@@ -288,7 +291,8 @@ Git and GitHub (§7a):
 gh issue list -R hse-classes/llm-ws26-bananenkrieger            # open issues
 git switch main && git pull hse main                            # start from an up-to-date main
 git worktree add ../pocket-12 -b feat/12-web-login main         # own worktree per parallel task
-git push -u hse feat/12-web-login                               # push the branch (never main)
+git push -u hse feat/12-web-login                               # push the branch (never main) …
+git push origin feat/12-web-login                               # … and mirror it to our repo
 gh pr create -R hse-classes/llm-ws26-bananenkrieger --base main --fill   # then edit the body (§8)
 gh pr checks                                                    # CI status of the pull request
 ```

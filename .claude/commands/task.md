@@ -22,8 +22,10 @@ hse-classes/llm-ws26-bananenkrieger`) first. If there is no issue yet, draft one
    "Should fix".
 6. **Record.** Update `docs/DEVLOG.md` and, where affected, `PROGRESS.md`, `ARCHITECTURE.md`, the
    README or an ADR. Commit.
-7. **Deliver.** Push the branch to `hse`, open the pull request against `main` with the body of
-   `AGENTS.md` §8 and `Closes #<n>`, comment on the issue, and check `gh pr checks`.
+7. **Deliver.** Push the branch to `hse` and to `origin` (two separate commands, never chained),
+   open the pull request against `main` in the course repository with the body of `AGENTS.md` §8
+   and `Closes #<n>`, comment on the issue, and check `gh pr checks`. If a push is refused because
+   your permissions do not allow it, stop there and tell the humans the exact push commands.
 
 Never approve or merge, never push to `main`, never force-push (§3 rule 1). Hand back with the
 pull request link and the manual browser or server checks the humans still have to do. The Stop
