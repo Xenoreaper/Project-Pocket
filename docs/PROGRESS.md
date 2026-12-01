@@ -59,6 +59,8 @@ pocket.
 - [x] Server deployment behind a reverse proxy, with persistent Keycloak (`docs/DEPLOYMENT.md`; runs
       on the home server)
 - [x] Graphify skill for code navigation and a fixed task loop for agents (`AGENTS.md` §7, §9)
+- [x] Agent harness: format and check hooks, reviewer subagent, `/task` `/review` `/devlog`, prompts
+      and reflection, CI coverage limits and integration job (`docs/HARNESS.md`, ADR 0003)
 - [x] Test coverage measured for backend and TypeScript, biggest gaps closed (`make coverage`,
       `make backend-coverage`)
 - [x] Contract test: TypeScript API types match the backend (`api-contract.json`)

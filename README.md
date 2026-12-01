@@ -21,6 +21,8 @@ filters, opens, edits and deletes saved pages. Sync, extraction and export are s
 | Backend API                          | `backend`            | FastAPI health endpoint, SQLModel/Alembic wiring, empty extraction/LLM/export packages |
 | Local stack                          | `docker-compose.yml` | Backend + web app + optional tooling container                                         |
 
+How we work with the AI coding agent (hooks, reviewer, issues): [`docs/HARNESS.md`](docs/HARNESS.md).
+
 More background: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [ADR 0001 (tech stack)](docs/decisions/0001-tech-stack.md) and
 [ADR 0002 (local-first storage)](docs/decisions/0002-local-first-storage.md).

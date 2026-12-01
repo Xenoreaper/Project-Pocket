@@ -40,8 +40,12 @@ Write code for a reader who knows basic programming but **not** this framework.
 
 ## 3. Hard rules
 
-1. **Never commit, push, merge or rebase.** We review everything ourselves. You may stage nothing.
-   At the end of a task, *propose* commit message(s) (Conventional Commits, see §7).
+1. **Humans approve and merge; agents do the rest (§7a).** You may create branches, commit, push
+   feature branches to the course repository, open and update pull requests, and work with issues.
+   You must **never**: approve a pull request, merge one, push to `main`, force-push, rebase or
+   amend commits that are already pushed, or delete a branch. A guard hook
+   (`.claude/hooks/guard-git.sh`) and deny rules in `.claude/settings.json` block these commands;
+   never try to get around them.
 2. **Ask before** adding/removing/upgrading a dependency, changing the architecture or repo layout,
    changing the database schema in a non-additive way, or touching CI. Explain the options and your
    recommendation, then wait.
@@ -53,8 +57,8 @@ Write code for a reader who knows basic programming but **not** this framework.
    loudly. Never delete or weaken a test just to make it pass.
 5. **Chrome AND Firefox.** Never use Chrome-only APIs. Use WXT's cross-browser `browser.*` API and
    build/test for both targets.
-6. **Stay in scope.** Do what the task asks. Note other ideas under "Backlog" in `docs/PROGRESS.md`
-   instead of implementing them.
+6. **Stay in scope.** Do what the task asks. Post other ideas as issue drafts (§7a) instead of
+   implementing them.
 7. **Test credentials stay local.** `docker/keycloak/` and `docker/ldap/` hold demo users with public
    passwords. They are for local development only: never mount them in a server file, never weaken
    `docker-compose.server*.yml` (no published ports, passwords required with `${VAR:?…}`), and never
@@ -80,7 +84,7 @@ Write code for a reader who knows basic programming but **not** this framework.
 | Tests | pytest (backend), Vitest (TS), later Playwright (E2E) |
 | Lint/format | Ruff (Python), ESLint + Prettier (TS) |
 | Ops | Docker Compose: local stack, optional test Keycloak, server overrides behind a reverse proxy |
-| Agent tooling | Graphify skill (`.claude/skills/graphify`): local knowledge graph of the code |
+| Agent tooling | Claude Code harness (`docs/HARNESS.md`): format and check hooks, reviewer subagent, `/task` `/review` `/devlog` commands; Graphify skill; GitHub Issues via `gh` |
 
 ## 5. Repository layout
 
@@ -108,7 +112,13 @@ docker/integration/ # runner for `make integration-test`
 backend/tests_integration/  # tests against a running stack (not part of `make verify`)
 docker/server/      # server realm, nginx template, .env template
 .env.example
+.claude/settings.json  # hooks: format after every edit, checks before finishing (docs/HARNESS.md)
+.claude/hooks/      # the hook scripts and their tests (`make harness-test`)
+.claude/agents/     # reviewer subagent (read-only review against this file)
+.claude/commands/   # /task, /review, /devlog
 .claude/skills/     # agent skills shared by the team (Graphify); personal settings stay untracked
+docs/HARNESS.md     # how the agent harness works, plus reflection on the agent's work
+docs/prompts/       # the original phase prompts, word for word
 AGENTS.md           # this file
 CLAUDE.md           # imports AGENTS.md for Claude Code
 ```
@@ -128,23 +138,32 @@ If the actual layout differs from this, trust the code, then point out the misma
 
 ## 7. Workflow & conventions
 
+Every task follows the loop below and ends as a pull request (§7a). The humans test what you
+cannot (§3 rule 8), review, approve and merge.
+
 - **Language:** code, comments, docs, commit messages → **English**. You may answer the user in German
   if they write in German.
 - **Conventional Commits:** `feat(extension): add context menu for saving pages`,
   `fix(backend): …`, `test(web): …`, `docs: …`, `chore: …`, `refactor: …`.
   Scopes: `extension`, `web`, `backend`, `shared`, `docs`, `ci`, `docker`.
-- Small, focused changes are preferred. One logical change per proposed commit.
-- Every task follows the same loop. Do not skip a step; say so if one was impossible.
-  1. **Plan.** Post a short plan: steps, files to touch, decisions with your recommendation, open
-     questions. Wait for OK when the task is big or touches anything in §3 rule 2.
-  2. **Implement** task by task, each with its tests.
-  3. **Verify.** Run `make verify`. If Docker, Keycloak or the server files changed, also start the
-     affected stack and exercise it (a throwaway Compose project with `-p`, removed afterwards).
-  4. **Review.** Read your complete diff (`git diff`, plus new files) the way a reviewer would,
-     before handing back: secrets, missing comments, scope creep, Chrome-only APIs, leftovers
-     (temporary files, containers, images, volumes). Fix what you find and name it in your reply.
-  5. **Record.** Update `docs/DEVLOG.md` (and `PROGRESS.md` / `ARCHITECTURE.md` if affected), then
-     propose the commits.
+- Small, focused changes are preferred. One logical change per commit.
+- Every task follows the same loop (`/task` runs it). Do not skip a step; say so if one was
+  impossible.
+  1. **Plan.** Name the issue. Post a short plan: steps, files to touch, decisions with your
+     recommendation, open questions. Wait for OK when the task is big or touches anything in §3
+     rule 2.
+  2. **Implement** step by step, each with its tests, on the task's branch (§7a). The format hook
+     formats every edited file.
+  3. **Verify.** Run `make verify`. If Docker, Keycloak, LDAP or the server files changed, also run
+     `make integration-test` or start the affected stack in a throwaway Compose project (`-p`,
+     removed afterwards).
+  4. **Review.** Hand the change to the `reviewer` subagent (`/review`). Fix every "Must fix",
+     decide on each "Should fix", and name both in the pull request. Also check for leftovers
+     (temporary files, containers, images, volumes).
+  5. **Record.** Update `docs/DEVLOG.md` (and `PROGRESS.md` / `ARCHITECTURE.md` / an ADR if
+     affected).
+  6. **Deliver.** Commit, push the branch, open the pull request (§7a), comment on the issue. The
+     check hook runs the quality checks once more before you finish.
 - If you are not allowed to edit a file (on some machines `.env.example` is blocked for agents),
   give the humans the exact lines to add instead of working around the block.
 - Update `docs/PROGRESS.md` when a task changes the status of a milestone. Update `docs/ARCHITECTURE.md`
@@ -152,25 +171,63 @@ If the actual layout differs from this, trust the code, then point out the misma
 - After every task, update `docs/DEVLOG.md`: rewrite "Current state" and add a log entry at the top
   (date, what was done and why, how it was verified, what is next). Facts only; mark anything
   unverified as such.
-- Pair-programmed commits name both of us: add a `Co-authored-by: Name <email>` line (the partner's
-  GitHub noreply address) at the end of the commit message you propose.
-- Feature ideas: add them to the *Backlog* in `PROGRESS.md` as ready-to-paste GitHub issue drafts
-  (title + short description + acceptance criteria). We create the issues in GitHub Projects ourselves.
+- Commits are made with the git identity of the human running the session. When both of us work on
+  a task together, end the commit message with a `Co-authored-by: Name <email>` line for the
+  partner (their GitHub noreply address).
 
-## 8. Definition of Done (check before handing back)
+## 7a. Git and GitHub workflow
+
+**GitHub Issues are the plan; the repository is the log.** Planned work lives as issues in the
+course repository `hse-classes/llm-ws26-bananenkrieger` (remote `hse`), grouped by milestones
+M2–M6. `docs/DEVLOG.md` records what happened and why, `docs/PROGRESS.md` gives the milestone
+overview and links the issues.
+
+**Issues**
+
+- Work only on a task that has an issue; create one for a task the humans gave you (title,
+  description, acceptance criteria, labels, milestone).
+- New ideas outside the current task are drafts first (§3 rule 6): post them and create the issue
+  only after the humans' OK.
+- Comment on the issue when a step is verified and when the pull request is open. Never close an
+  issue by hand; the merged pull request closes it.
+
+**Branches and pull requests**
+
+- One branch per issue, from an up-to-date `main`: `<type>/<issue>-<short-name>`, e.g.
+  `feat/12-web-login`. Types as in Conventional Commits.
+- Push the branch to `hse` and open a pull request against `main` with `gh pr create`. Its
+  description follows §8 (summary, walkthrough, how to try it, test results, open questions), lists
+  the manual checks the humans must do, and ends with `Closes #<n>`.
+- CI must be green. If `main` moved on, merge `main` into your branch (no rebase of pushed work).
+- React to review comments with new commits on the same branch.
+- The humans approve and merge. The author of a pull request cannot approve it on GitHub, so the
+  partner who did not run the session approves. After the merge the humans update the mirror
+  (`git pull hse main && git push origin main`, see `zz_pushrules.md`).
+
+**Parallel work**
+
+- Several agents may work at the same time, each on its own issue and branch in its own Git
+  worktree: `git worktree add ../pocket-<issue> -b <branch> main`. Never two agents in one worktree.
+- Unit tests and builds are independent per worktree. Only one running stack or
+  `make integration-test` at a time per machine: they use fixed ports and a fixed project name.
+- Do not touch files of another open task; if two tasks need the same file, say so in both pull
+  requests.
+
+## 8. Definition of Done (check before opening the pull request)
 
 - [ ] Feature works as requested, in **Chrome and Firefox** (if extension-related)
 - [ ] Tests written and **passing**; linters and type checks clean (show the commands you ran)
 - [ ] Every new/changed file is commented as described in §2
 - [ ] No secrets added; `.env.example` updated if new config was introduced (and you warned us)
 - [ ] `docs/PROGRESS.md` / `docs/ARCHITECTURE.md` updated if affected; `docs/DEVLOG.md` always
-- [ ] Your reply contains:
+- [ ] Reviewer subagent run; its "Must fix" points are fixed
+- [ ] Branch pushed, pull request open with `Closes #<n>`, CI green
+- [ ] The pull request description (and your reply, with its link) contains:
   1. **Summary** — what changed and why (3–6 bullets)
   2. **Walkthrough** — the key files in reading order, explaining how the pieces connect
-  3. **How to try it** — exact commands / clicks
+  3. **How to try it** — exact commands / clicks, including the manual checks for the humans
   4. **Test results** — commands run and outcome
-  5. **Proposed commit message(s)**
-  6. **Open questions / risks**
+  5. **Open questions / risks**
 
 ## 9. Commands
 
@@ -190,7 +247,7 @@ make lint                         # ESLint (all TS packages)
 make format                       # Prettier write
 make format-check                 # Prettier check (CI)
 make typecheck                    # tsc --noEmit (shared, extension, web)
-make test                         # Vitest (shared, extension, web)
+make test                         # Vitest (shared, extension, web); `make verify` adds coverage limits
 
 # ── Builds ────────────────────────────────────────────────────────────────────
 make build                        # extension (Chrome) + web app
@@ -208,6 +265,7 @@ make coverage                     # Vitest with coverage per TS package
 make backend-coverage             # pytest with coverage and untested lines
 make contract-update              # after an intended API change: refresh the contract
 make integration-test             # throwaway stack: real Keycloak and LDAP logins (~2 min)
+make harness-test                 # tests of the agent hooks in .claude/hooks
 
 # ── Run the stack ─────────────────────────────────────────────────────────────
 docker compose up --build         # backend + web app
@@ -222,6 +280,17 @@ docker compose -f docker-compose.yml -f docker-compose.server.yml \
 
 # ── Everything at once (Definition of Done) ───────────────────────────────────
 make verify
+```
+
+Git and GitHub (§7a):
+
+```bash
+gh issue list -R hse-classes/llm-ws26-bananenkrieger            # open issues
+git switch main && git pull hse main                            # start from an up-to-date main
+git worktree add ../pocket-12 -b feat/12-web-login main         # own worktree per parallel task
+git push -u hse feat/12-web-login                               # push the branch (never main)
+gh pr create -R hse-classes/llm-ws26-bananenkrieger --base main --fill   # then edit the body (§8)
+gh pr checks                                                    # CI status of the pull request
 ```
 
 Raw escape hatch (same container, explicit commands):
