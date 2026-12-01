@@ -46,3 +46,5 @@ graphify-out/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+# Fingerprint of the last green run of .claude/hooks/check-before-stop.sh.
+.claude/.last-green-check
