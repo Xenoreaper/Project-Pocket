@@ -66,7 +66,8 @@ def test_recipe_in_a_nested_list_with_full_type_url() -> None:
 
 def test_instructions_as_one_text_become_steps_per_line() -> None:
     """Some sites put all steps into one string separated by line breaks."""
-    node = {"@type": "Recipe", "name": "Tea", "recipeInstructions": "Boil water.\n\nAdd tea.<br>Wait."}
+    text = "Boil water.\n\nAdd tea.<br>Wait."
+    node = {"@type": "Recipe", "name": "Tea", "recipeInstructions": text}
 
     recipe = RecipePlugin().extract(snapshot([node]))
 
@@ -108,9 +109,16 @@ def test_invalid_duration_is_dropped() -> None:
         pytest.param([{"@type": "Article", "name": "News"}], "No schema.org Recipe", id="article"),
         pytest.param(["text", 42, None], "No schema.org Recipe", id="not-objects"),
         pytest.param([{"@type": "Recipe", "recipeIngredient": ["x"]}], "invalid", id="no-name"),
-        pytest.param([{"@type": "Recipe", "name": "Empty"}], "neither ingredients", id="no-content"),
+        pytest.param([{"@type": "Recipe", "name": "Empty"}], "neither", id="no-content"),
         pytest.param(
-            [{"@type": "Recipe", "name": "Odd", "recipeIngredient": [{}, "", None, True],"recipeInstructions": {}}],
+            [
+                {
+                    "@type": "Recipe",
+                    "name": "Odd",
+                    "recipeIngredient": [{}, "", None, True],
+                    "recipeInstructions": {},
+                }
+            ],
             "neither ingredients",
             id="malformed-fields",
         ),

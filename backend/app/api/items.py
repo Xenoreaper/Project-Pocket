@@ -16,6 +16,8 @@ from sqlmodel import Session, select
 
 from app.api.schemas import ApiModel
 from app.auth import CurrentUser, SessionDep
+from app.extraction import run_extraction
+from app.extraction.recipe import Recipe
 from app.models import SavedItem, as_utc, to_stored_utc, utc_now
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -80,6 +82,24 @@ class ItemResponse(ApiModel):
     saved_at: AwareDatetime
     updated_at: AwareDatetime
     synced_at: AwareDatetime
+    # "ok", "failed" or "not_applicable"; null for items saved before extraction
+    # existed. The recipe itself is large, so it has its own endpoint below.
+    extraction_status: str | None
+
+
+class RecipeResponse(ApiModel):
+    """
+    The extraction result of one item (GET /api/items/{id}/recipe).
+
+    A separate endpoint, not a field of `ItemResponse`: recipes are big, and list
+    pages should stay small. The web app asks for a recipe only when it shows one.
+    """
+
+    status: str | None
+    # Set only if `status` is "ok".
+    recipe: Recipe | None
+    # Set only if `status` is "failed".
+    error: str | None
 
 
 class ItemListResponse(ApiModel):
@@ -107,6 +127,7 @@ def _to_response(item: SavedItem) -> ItemResponse:
         saved_at=as_utc(item.saved_at),
         updated_at=as_utc(item.updated_at),
         synced_at=as_utc(item.synced_at),
+        extraction_status=item.extraction_status,
     )
 
 
@@ -133,6 +154,13 @@ def _copy_payload(item: SavedItem, payload: ItemPayload) -> None:
     item.snapshot = payload.snapshot.model_dump(by_alias=True)
     item.updated_at = to_stored_utc(payload.updated_at)
     item.synced_at = utc_now()
+    # Run extraction on every accepted version, so the result always matches the
+    # stored snapshot. It is synchronous (a few dict lookups) and never raises.
+    outcome = run_extraction(item.category, item.snapshot)
+    item.extraction_status = outcome.status
+    # `by_alias` gives camelCase, the same JSON the API returns.
+    item.extraction_data = outcome.data.model_dump(by_alias=True) if outcome.data else None
+    item.extraction_error = outcome.error
 
 
 def _update_if_newer(session: Session, item: SavedItem, payload: ItemPayload) -> None:
@@ -234,3 +262,30 @@ def list_items(
         select(func.count()).select_from(SavedItem).where(SavedItem.user_id == user.id)
     ).one()
     return ItemListResponse(items=[_to_response(item) for item in items], total=total)
+
+
+@router.get(
+    "/{item_id}/recipe",
+    response_model=RecipeResponse,
+    summary="Get the extracted recipe of a page",
+)
+def get_recipe(item_id: str, user: CurrentUser, session: SessionDep) -> RecipeResponse:
+    """
+    Return the stored extraction result of one of the user's items.
+
+    Raises:
+        HTTPException: 404 if the item does not exist or belongs to someone else.
+            The same answer for both, so nobody can probe for other users' IDs.
+    """
+    item = session.exec(
+        select(SavedItem).where(SavedItem.id == item_id, SavedItem.user_id == user.id)
+    ).first()
+    if item is None:
+        raise HTTPException(404, "Item not found.")
+    return RecipeResponse(
+        status=item.extraction_status,
+        # Validate again on the way out: the stored JSON is camelCase, so
+        # `model_validate` reads it through the aliases.
+        recipe=Recipe.model_validate(item.extraction_data) if item.extraction_data else None,
+        error=item.extraction_error,
+    )

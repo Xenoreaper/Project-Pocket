@@ -190,7 +190,8 @@ class RecipePlugin:
             # Normally only an empty name; report the first problem in plain words.
             first = error.errors()[0]
             location = ".".join(str(part) for part in first["loc"])
-            raise ExtractionError(f"The recipe data is invalid: {location} ({first['msg']}).") from error
+            message = f"The recipe data is invalid: {location} ({first['msg']})."
+            raise ExtractionError(message) from error
 
         # A recipe without content is useless for export, so treat it as a failure.
         if not recipe.ingredients and not recipe.steps:

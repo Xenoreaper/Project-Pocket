@@ -280,3 +280,98 @@ def test_list_is_paged_and_newest_first(client: TestClient, anna: Headers) -> No
 def test_list_rejects_bad_paging(client: TestClient, anna: Headers, params: dict[str, int]) -> None:
     """Limits protect the server from accidentally huge responses."""
     assert client.get("/api/items", params=params, headers=anna).status_code == 422
+
+
+# --- Extraction (M3): the recipe is extracted on upload and stored -----------------
+
+RECIPE_LD = {
+    "@type": "Recipe",
+    "name": "Tomato Soup",
+    "recipeIngredient": ["1 kg tomatoes"],
+    "recipeInstructions": [{"@type": "HowToStep", "text": "Simmer."}],
+}
+
+
+def recipe_page(**overrides: Any) -> dict[str, Any]:
+    """Build an upload whose snapshot contains a real schema.org Recipe."""
+    snapshot = {**page()["snapshot"], "jsonLd": [RECIPE_LD]}
+    return page(snapshot=snapshot, **overrides)
+
+
+def test_upload_extracts_and_stores_the_recipe(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """A recipe page gets status "ok", and the endpoint returns the validated recipe."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    assert created["extractionStatus"] == "ok"
+    body = client.get(f"/api/items/{created['id']}/recipe", headers=anna).json()
+    assert body["status"] == "ok"
+    assert body["error"] is None
+    assert body["recipe"]["name"] == "Tomato Soup"
+    assert body["recipe"]["steps"] == [{"text": "Simmer.", "section": None}]
+    with Session(engine) as session:
+        stored = session.exec(select(SavedItem)).one()
+    assert stored.extraction_data is not None
+    assert stored.extraction_data["name"] == "Tomato Soup"
+
+
+def test_failed_extraction_is_stored_not_raised(client: TestClient, anna: Headers) -> None:
+    """The default test page has no usable Recipe: the upload still succeeds."""
+    response = client.post("/api/items", json=page(), headers=anna)
+
+    assert response.status_code == 201
+    assert response.json()["extractionStatus"] == "failed"
+    body = client.get(f"/api/items/{response.json()['id']}/recipe", headers=anna).json()
+    assert body["status"] == "failed"
+    assert body["recipe"] is None
+    assert body["error"]
+
+
+def test_other_categories_are_not_applicable(client: TestClient, anna: Headers) -> None:
+    """Categories without a plugin are marked and not treated as errors."""
+    created = client.post("/api/items", json=recipe_page(category="diy"), headers=anna).json()
+
+    body = client.get(f"/api/items/{created['id']}/recipe", headers=anna).json()
+    assert body == {"status": "not_applicable", "recipe": None, "error": None}
+
+
+def test_newer_upload_runs_extraction_again(client: TestClient, anna: Headers) -> None:
+    """A failed item becomes "ok" once a newer version has a real recipe."""
+    first = client.post("/api/items", json=page(), headers=anna).json()
+    assert first["extractionStatus"] == "failed"
+
+    second = client.post(
+        "/api/items", json=recipe_page(updatedAt="2026-11-02T10:00:00Z"), headers=anna
+    ).json()
+
+    assert second["extractionStatus"] == "ok"
+    body = client.get(f"/api/items/{first['id']}/recipe", headers=anna).json()
+    assert body["recipe"]["name"] == "Tomato Soup"
+    assert body["error"] is None
+
+
+def test_older_upload_keeps_the_existing_extraction(client: TestClient, anna: Headers) -> None:
+    """An ignored stale upload must not overwrite the stored result."""
+    client.post("/api/items", json=recipe_page(updatedAt="2026-11-05T10:00:00Z"), headers=anna)
+
+    stale = client.post("/api/items", json=page(updatedAt="2026-11-03T10:00:00Z"), headers=anna)
+
+    assert stale.json()["extractionStatus"] == "ok"
+
+
+def test_recipe_of_another_user_is_not_found(
+    client: TestClient, anna: Headers, ben: Headers
+) -> None:
+    """Ben gets the same 404 for Anna's item as for an item that does not exist."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    assert client.get(f"/api/items/{created['id']}/recipe", headers=ben).status_code == 404
+    assert client.get("/api/items/nonexistent/recipe", headers=anna).status_code == 404
+
+
+def test_recipe_endpoint_requires_login(client: TestClient, anna: Headers) -> None:
+    """The recipe endpoint is protected like the other item endpoints."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    assert client.get(f"/api/items/{created['id']}/recipe").status_code == 401
