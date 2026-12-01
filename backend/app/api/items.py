@@ -9,7 +9,7 @@ logged-in user, which is what keeps pockets private.
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, ValidationError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -34,7 +34,8 @@ _MAX_URL_CHARS = 8_192
 class SnapshotPayload(ApiModel):
     """Mirrors `PageSnapshot` in packages/shared."""
 
-    # Arbitrary third-party JSON, which M3 validates during extraction.
+    # Arbitrary third-party JSON. It is stored as sent; the extraction plugins
+    # (app/extraction) must cope with any shape.
     json_ld: list[Any]
     text: str
     captured_at: str
@@ -282,10 +283,15 @@ def get_recipe(item_id: str, user: CurrentUser, session: SessionDep) -> RecipeRe
     ).first()
     if item is None:
         raise HTTPException(404, "Item not found.")
-    return RecipeResponse(
-        status=item.extraction_status,
+    if not item.extraction_data:
+        status_now, error_now = item.extraction_status, item.extraction_error
+        return RecipeResponse(status=status_now, recipe=None, error=error_now)
+    try:
         # Validate again on the way out: the stored JSON is camelCase, so
-        # `model_validate` reads it through the aliases.
-        recipe=Recipe.model_validate(item.extraction_data) if item.extraction_data else None,
-        error=item.extraction_error,
-    )
+        # `model_validate` reads it through the aliases. The re-check matters when
+        # the `Recipe` model changes later and an old stored row no longer fits.
+        recipe = Recipe.model_validate(item.extraction_data)
+    except ValidationError:
+        message = "The stored recipe is outdated; save the page again."
+        return RecipeResponse(status="failed", recipe=None, error=message)
+    return RecipeResponse(status=item.extraction_status, recipe=recipe, error=None)

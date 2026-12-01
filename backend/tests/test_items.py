@@ -370,6 +370,23 @@ def test_recipe_of_another_user_is_not_found(
     assert client.get("/api/items/nonexistent/recipe", headers=anna).status_code == 404
 
 
+def test_outdated_stored_recipe_is_reported_as_failed(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """Stored data that no longer fits the Recipe model gives "failed", not a 500."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    with Session(engine) as session:
+        stored = session.exec(select(SavedItem)).one()
+        stored.extraction_data = {"unexpected": "shape"}
+        session.add(stored)
+        session.commit()
+
+    body = client.get(f"/api/items/{created['id']}/recipe", headers=anna).json()
+
+    assert body["status"] == "failed"
+    assert body["recipe"] is None
+
+
 def test_recipe_endpoint_requires_login(client: TestClient, anna: Headers) -> None:
     """The recipe endpoint is protected like the other item endpoints."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
