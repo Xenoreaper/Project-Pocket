@@ -8,7 +8,7 @@ structured data (recipes first) so you can browse, filter and export it.
 
 **M1 (local-first saving) is implemented in the extension.** Right-click a page, choose
 _Save to Pocket ▸ category_, and the page is stored in the browser. The popup lists, searches,
-filters, opens, edits and deletes saved pages. Sync, extraction and export are still planned; see
+filters (category, tag), sorts, opens, edits and deletes saved pages. Sync, extraction and export are still planned; see
 [`docs/PROGRESS.md`](docs/PROGRESS.md) for the roadmap.
 
 ## What is in the box
@@ -166,7 +166,10 @@ recipe page, and keep Project Pocket pinned so the toolbar badge is visible.
 1. Right-click the page and choose **Save to Pocket ▸ Recipes**. Expected: the badge shows `✓`.
 2. Save the **same URL** again. Expected: the badge shows `↻` and the popup still has one card.
 3. Save a different page in **DIY Projects**, then use the search box and category chips in the
-   popup. Expected: the list follows the search and filter.
+   popup. Expected: the list follows the search and filter. Give two pages a tag (step 5), then
+   pick it in the **Tag** select, or click a tag on a card. Expected: only pages with that tag
+   (any capitalisation) remain, combined with the category and search. Switch **Sort by** between
+   newest, oldest and title. Expected: the order changes; **All tags** clears the tag filter.
 4. Click a card title. Expected: the page opens in a new tab.
 5. Change the card's category, then click **Edit** to add comma-separated tags and a note. Close and
    reopen the popup. Expected: the changes are still there.

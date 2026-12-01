@@ -29,6 +29,8 @@ interface PageCardProps {
   onDelete: (page: SavedPage) => Promise<void>;
   /** Show the sync state; only meaningful while a server is connected. */
   showSync: boolean;
+  /** Called when the user clicks one of the card's tags (sets the tag filter). */
+  onTagClick: (tag: string) => void;
 }
 
 /** Short label and explanation for each sync state. */
@@ -76,6 +78,7 @@ export default function PageCard({
   onSaveDetails,
   onDelete,
   showSync,
+  onTagClick,
 }: PageCardProps) {
   const [editing, setEditing] = useState(false);
   const [tagsDraft, setTagsDraft] = useState(page.tags.join(", "));
@@ -172,7 +175,17 @@ export default function PageCard({
       {page.tags.length > 0 && (
         <ul className="tags" aria-label={`Tags for ${page.title}`}>
           {page.tags.map((tag) => (
-            <li key={tag}>{tag}</li>
+            <li key={tag}>
+              {/* A button (not a bare li) so the keyboard can use it too. */}
+              <button
+                type="button"
+                className="tag-button"
+                title={`Show only pages tagged "${tag}"`}
+                onClick={() => onTagClick(tag)}
+              >
+                {tag}
+              </button>
+            </li>
           ))}
         </ul>
       )}

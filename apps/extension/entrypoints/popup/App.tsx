@@ -9,7 +9,7 @@
  * UI structure:
  * - header with the saved-page count;
  * - the server connection status (login happens on the settings page);
- * - search + category filter chips;
+ * - search, category chips, a tag filter and a sort order;
  * - one `PageCard` per page (open, recategorise, edit tags/note, delete);
  * - a small form for creating custom categories.
  */
@@ -27,10 +27,15 @@ import {
 } from "../../lib/storage";
 import ConnectionStatus from "./ConnectionStatus";
 import PageCard from "./PageCard";
-
-/** Filter value that matches every category. */
-const ALL_CATEGORIES = "all" as const;
-type CategoryFilter = typeof ALL_CATEGORIES | CategoryId;
+import {
+  ALL_CATEGORIES,
+  SORT_OPTIONS,
+  collectTags,
+  filterPages,
+  sortPages,
+  type CategoryFilter,
+  type SortOrder,
+} from "./pageFilters";
 
 /** Turn an unknown thrown value into a message we can show in the popup. */
 function errorMessage(error: unknown): string {
@@ -53,6 +58,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>(ALL_CATEGORIES);
   const [search, setSearch] = useState("");
+  // The tag filter keeps the spelling the user picked; matching ignores case.
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
   const [newCategory, setNewCategory] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
   const [busyPageId, setBusyPageId] = useState<string | null>(null);
@@ -127,24 +135,26 @@ export default function App() {
     return counts;
   }, [pages]);
 
-  // Search matches title, URL, tags and note. Lower-casing both sides makes the
-  // search case-insensitive without changing the stored values.
-  const visiblePages = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return pages.filter((page) => {
-      const matchesCategory = activeCategory === ALL_CATEGORIES || page.category === activeCategory;
-      if (!matchesCategory) {
-        return false;
-      }
-      if (!query) {
-        return true;
-      }
+  // Every tag in the pocket for the tag select (one entry per spelling, ignoring case).
+  const allTags = useMemo(() => collectTags(pages), [pages]);
 
-      return [page.title, page.url, page.note, ...page.tags].some((value) =>
-        value.toLowerCase().includes(query),
-      );
-    });
-  }, [activeCategory, pages, search]);
+  // The tag the select shows. If the chosen tag no longer exists (its last page
+  // was deleted or retagged) this becomes `null`, i.e. "no tag filter", so the
+  // list never stays empty because of a filter the user cannot see.
+  const selectedTag =
+    activeTag === null
+      ? null
+      : (allTags.find((tag) => tag.toLowerCase() === activeTag.toLowerCase()) ?? null);
+
+  // Category AND tag AND search must match; then the result is sorted.
+  const visiblePages = useMemo(
+    () =>
+      sortPages(
+        filterPages(pages, { category: activeCategory, tag: selectedTag, search }),
+        sortOrder,
+      ),
+    [activeCategory, pages, search, selectedTag, sortOrder],
+  );
 
   /**
    * Run a write, then reload from storage so the UI reflects exactly what was
@@ -265,6 +275,42 @@ export default function App() {
             </button>
           ))}
         </div>
+
+        <div className="list-options">
+          <div>
+            <label className="field-label" htmlFor="tag-filter">
+              Tag
+            </label>
+            <select
+              id="tag-filter"
+              value={selectedTag ?? ""}
+              onChange={(event) => setActiveTag(event.target.value || null)}
+            >
+              <option value="">All tags</option>
+              {allTags.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="sort-order">
+              Sort by
+            </label>
+            <select
+              id="sort-order"
+              value={sortOrder}
+              onChange={(event) => setSortOrder(event.target.value as SortOrder)}
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </section>
 
       {error !== null && (
@@ -299,6 +345,7 @@ export default function App() {
             onSaveDetails={handleSaveDetails}
             onDelete={handleDelete}
             showSync={connection !== null}
+            onTagClick={setActiveTag}
           />
         ))}
       </section>
