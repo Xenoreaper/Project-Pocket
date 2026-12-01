@@ -11,7 +11,8 @@
  * - the server connection status (login happens on the settings page);
  * - search + category filter chips;
  * - one `PageCard` per page (open, recategorise, edit tags/note, delete);
- * - a small form for creating custom categories.
+ * - a small form for creating custom categories plus rename/delete controls
+ *   for the existing ones (`CategoryManager`).
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { CategoryDefinition, CategoryId, SavedPage } from "@project-pocket/shared";
@@ -19,12 +20,15 @@ import { browser } from "wxt/browser";
 import { getConnection, type ServerConnection } from "../../lib/connection";
 import {
   addCategory,
+  deleteCategory,
   deletePage,
   getCategories,
   getPages,
   needsSync,
+  renameCategory,
   updatePage,
 } from "../../lib/storage";
+import CategoryManager from "./CategoryManager";
 import ConnectionStatus from "./ConnectionStatus";
 import PageCard from "./PageCard";
 
@@ -150,18 +154,21 @@ export default function App() {
    * Run a write, then reload from storage so the UI reflects exactly what was
    * persisted (including normalisation performed by the storage layer).
    *
-   * @returns `true` on success, `false` if the error banner was set
+   * @returns `null` on success, otherwise the error message (also shown in the
+   *   banner). Callers like `CategoryManager` repeat the message inline in their
+   *   form, so their handlers simply pass the result through.
    */
   const runMutation = useCallback(
-    async (operation: () => Promise<unknown>): Promise<boolean> => {
+    async (operation: () => Promise<unknown>): Promise<string | null> => {
       setError(null);
       try {
         await operation();
         await loadData();
-        return true;
+        return null;
       } catch (mutationError) {
-        setError(errorMessage(mutationError));
-        return false;
+        const message = errorMessage(mutationError);
+        setError(message);
+        return message;
       }
     },
     [loadData],
@@ -180,9 +187,10 @@ export default function App() {
     details: { tags: string[]; note: string },
   ): Promise<boolean> {
     setBusyPageId(pageId);
-    const saved = await runMutation(() => updatePage(pageId, details));
+    // `null` means the write went through and the form may close.
+    const failure = await runMutation(() => updatePage(pageId, details));
     setBusyPageId(null);
-    return saved;
+    return failure === null;
   }
 
   /** Confirm and delete a page. `window.confirm` is available in a popup. */
@@ -208,11 +216,26 @@ export default function App() {
     }
 
     setAddingCategory(true);
-    const created = await runMutation(() => addCategory(newCategory));
-    if (created) {
+    // Keep the typed name on failure so the user can correct it.
+    const failure = await runMutation(() => addCategory(newCategory));
+    if (failure === null) {
       setNewCategory("");
     }
     setAddingCategory(false);
+  }
+
+  /**
+   * Rename a custom category from the management list. The error message (or
+   * `null`) is passed through to `CategoryManager`, which repeats it inline in
+   * its form and closes the form only on success.
+   */
+  async function handleRenameCategory(id: CategoryId, label: string): Promise<string | null> {
+    return runMutation(() => renameCategory(id, label));
+  }
+
+  /** Delete a custom category and move its pages to `moveTo`. */
+  async function handleDeleteCategory(id: CategoryId, moveTo: CategoryId): Promise<string | null> {
+    return runMutation(() => deleteCategory(id, moveTo));
   }
 
   const pageCountLabel = `${pages.length} saved ${pages.length === 1 ? "page" : "pages"}`;
@@ -304,7 +327,7 @@ export default function App() {
       </section>
 
       <section className="new-category" aria-labelledby="new-category-title">
-        <h2 id="new-category-title">New category</h2>
+        <h2 id="new-category-title">Categories</h2>
         <form className="new-category-form" onSubmit={(event) => void handleAddCategory(event)}>
           <label className="sr-only" htmlFor="new-category">
             New category name
@@ -320,6 +343,14 @@ export default function App() {
             {addingCategory ? "Adding…" : "Add"}
           </button>
         </form>
+
+        {/* Rename/delete controls for the user's custom categories. */}
+        <CategoryManager
+          categories={categories}
+          pageCountByCategory={categoryCounts}
+          onRename={handleRenameCategory}
+          onDelete={handleDeleteCategory}
+        />
       </section>
     </main>
   );

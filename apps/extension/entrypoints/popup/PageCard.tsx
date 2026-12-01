@@ -87,6 +87,12 @@ export default function PageCard({
   const noteId = `page-note-${page.id}`;
   const categoryId = `page-category-${page.id}`;
 
+  // A page can reference a custom category whose definition is gone (deleted
+  // elsewhere, or storage was edited). The select would then have no option
+  // for the current value and render blank, so we add the raw ID as a label —
+  // ugly but honest, and the page stays readable and movable.
+  const definitionMissing = !categories.some((category) => category.id === page.category);
+
   /** Reset drafts from the current page whenever editing starts. */
   function startEditing(): void {
     setTagsDraft(page.tags.join(", "));
@@ -152,6 +158,11 @@ export default function PageCard({
           disabled={busy}
           onChange={(event) => void onRecategorise(page.id, event.target.value as CategoryId)}
         >
+          {definitionMissing && (
+            // The raw ID stands in for the missing definition; picking any
+            // other option moves the page back into a known category.
+            <option value={page.category}>{page.category}</option>
+          )}
           {categories.map((category) => (
             <option key={category.id} value={category.id}>
               {category.label}

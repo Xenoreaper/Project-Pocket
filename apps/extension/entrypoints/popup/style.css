@@ -357,6 +357,64 @@ button:disabled {
   min-width: 0;
 }
 
+/* Rename/delete list for custom categories (CategoryManager.tsx). One row
+   per category, or an inline form while rename/delete is active. The list
+   is rendered even when empty: it is the fallback focus target after the
+   last custom category was deleted, and an empty list must not reserve the
+   row gap as visible space. */
+.category-manager {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.category-manager:empty {
+  margin: 0;
+}
+
+.category-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.category-row-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.category-row-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.category-row-actions button,
+.category-edit-form button,
+.category-delete-form button {
+  padding: 3px 8px;
+}
+
+.category-edit-form,
+.category-delete-form {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Highlight the destructive confirm button like the page card's Delete. */
+button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 /* Visually hidden but still read by screen readers. */
 .sr-only {
   position: absolute;
