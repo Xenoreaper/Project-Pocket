@@ -1,0 +1,42 @@
+[
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": "https://example.org/#org", "name": "Example Kitchen" },
+      {
+        "@type": "WebPage",
+        "@id": "https://example.org/lasagne/",
+        "name": "Lasagne - Example Kitchen"
+      },
+      {
+        "@type": ["Article", "Recipe"],
+        "name": "Lasagne",
+        "image": {
+          "@type": "ImageObject",
+          "url": "https://example.org/lasagne.jpg",
+          "width": 1200
+        },
+        "recipeYield": 6,
+        "totalTime": "P0DT1H30M",
+        "recipeIngredient": ["500 g minced beef", "12 lasagne sheets", "1 l bechamel"],
+        "recipeInstructions": [
+          {
+            "@type": "HowToSection",
+            "name": "Sauce",
+            "itemListElement": [
+              { "@type": "HowToStep", "text": "Brown the beef." },
+              { "@type": "HowToStep", "text": "Add tomatoes and simmer." }
+            ]
+          },
+          {
+            "@type": "HowToSection",
+            "name": "Assembly",
+            "itemListElement": [
+              { "@type": "HowToStep", "text": "Layer sauce, sheets and bechamel; bake 30 minutes." }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

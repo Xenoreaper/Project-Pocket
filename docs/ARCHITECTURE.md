@@ -27,7 +27,7 @@ flowchart LR
     subgraph Server["Self-hosted server (Docker Compose)"]
         API["FastAPI backend<br/>(built: /api/health)"]
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: empty schema)")]
-        Extract["Extraction plugins<br/>recipe / DIY / lyrics<br/>(planned)"]
+        Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(planned)"]
         LLM["LLM provider interface<br/>(built) + providers<br/>(planned)"]
         Export["Exporters<br/>CSV / Mealie<br/>(planned)"]
     end
@@ -266,18 +266,22 @@ sequenceDiagram
 
 The internal format stays JSON. Recipes follow [schema.org/Recipe] as closely as practical, so
 script-based extraction and later LLM output can be validated against one model. M1 formalised the
-local `SavedPage` in `packages/shared`; the backend's synced model and structured recipe are still
-planned for M2/M3.
+local `SavedPage` in `packages/shared`. On the server, `saved_items` stores the synced page plus the
+extraction result in three nullable columns (`extraction_status`, `extraction_data`,
+`extraction_error`; migration 0003). Extraction runs synchronously inside `POST /api/items` through
+the plugin registry in `backend/app/extraction/` (ADR 0004); a failure is stored, never raised. The
+recipe is served by its own endpoint so item lists stay small.
 
-| Field                               | Meaning                                                                |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| `id`, `url`, `title`, `description` | Identity and basic page metadata                                       |
-| `category`                          | `recipes`, `diy`, `lyrics`, `other` or `custom:<uuid>`                 |
-| `tags[]`                            | Free-form labels, used for filtering                                   |
-| `note`                              | User's own note                                                        |
-| `savedAt`, `updatedAt`              | Timestamps (UTC ISO strings)                                           |
-| `snapshot`                          | Bounded JSON-LD + cleaned text captured from the page                  |
-| `recipe`                            | Optional structured recipe (ingredients, instructions, servings, time) |
+| Field                               | Meaning                                                                             |
+| ----------------------------------- | ----------------------------------------------------------------------------------- |
+| `id`, `url`, `title`, `description` | Identity and basic page metadata                                                    |
+| `category`                          | `recipes`, `diy`, `lyrics`, `other` or `custom:<uuid>`                              |
+| `tags[]`                            | Free-form labels, used for filtering                                                |
+| `note`                              | User's own note                                                                     |
+| `savedAt`, `updatedAt`              | Timestamps (UTC ISO strings)                                                        |
+| `snapshot`                          | Bounded JSON-LD + cleaned text captured from the page                               |
+| `recipe`                            | Server-side only: structured recipe (name, ingredients, steps, yield, times, image) |
+| `extractionStatus`                  | Server-side only: `ok`, `failed` or `not_applicable`                                |
 
 CSV is an **export format only**, never the storage format.
 
@@ -288,8 +292,9 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | Endpoint                             | Status  | Purpose                                    |
 | ------------------------------------ | ------- | ------------------------------------------ |
 | `GET /api/health`                    | built   | Liveness + version, used by Docker/web app |
-| `POST /api/items`                    | planned | Sync a saved item                          |
-| `GET /api/items`                     | planned | List/filter the current user's items       |
+| `POST /api/items`                    | built   | Sync a saved item; runs extraction         |
+| `GET /api/items`                     | built   | List the current user's items (paged)      |
+| `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)    |
 | `POST /api/items/{id}/extract`       | planned | Run extraction explicitly                  |
 | `GET /api/items/export.csv`          | planned | CSV export                                 |
 | `POST /api/items/{id}/export/mealie` | planned | Push a recipe to Mealie                    |

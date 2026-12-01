@@ -24,7 +24,14 @@ export const API_ROUTES = {
   logout: "/api/auth/logout",
   me: "/api/auth/me",
   items: "/api/items",
+  // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
+  itemRecipe: "/api/items/{item_id}/recipe",
 } as const;
+
+/** Path of `GET /api/items/{id}/recipe` for one item. */
+export function recipeRoute(itemId: string): string {
+  return API_ROUTES.itemRecipe.replace("{item_id}", encodeURIComponent(itemId));
+}
 
 /** Prefix of tokens from a local login. Keycloak tokens are JWTs without it. */
 export const LOCAL_TOKEN_PREFIX = "pkt_";
@@ -118,6 +125,39 @@ export interface SyncedItem {
   updatedAt: string;
   /** When the server last accepted a newer version of this item. */
   syncedAt: string;
+  /** Result of the server's extraction; null for items saved before it existed. */
+  extractionStatus: string | null;
+}
+
+/** One instruction step of a recipe; `section` is a HowToSection heading, if any. */
+export interface RecipeStep {
+  text: string;
+  section: string | null;
+}
+
+/** A recipe extracted by the server, modelled after schema.org/Recipe. */
+export interface Recipe {
+  name: string;
+  description: string | null;
+  image: string | null;
+  ingredients: string[];
+  steps: RecipeStep[];
+  recipeYield: string | null;
+  /** ISO 8601 duration such as "PT1H30M". */
+  prepTime: string | null;
+  cookTime: string | null;
+  totalTime: string | null;
+}
+
+/**
+ * Response of `GET /api/items/{id}/recipe`. `status` is "ok", "failed" or
+ * "not_applicable" (null if the item was never extracted); `recipe` is set only
+ * for "ok" and `error` only for "failed".
+ */
+export interface RecipeResponse {
+  status: string | null;
+  recipe: Recipe | null;
+  error: string | null;
 }
 
 /** Response of `GET /api/items`: one page of results plus the total count. */
@@ -216,7 +256,41 @@ export function isSyncedItem(value: unknown): value is SyncedItem {
     typeof value.note === "string" &&
     typeof value.savedAt === "string" &&
     typeof value.updatedAt === "string" &&
-    typeof value.syncedAt === "string"
+    typeof value.syncedAt === "string" &&
+    isNullableString(value.extractionStatus)
+  );
+}
+
+/** Type guard for one recipe step. */
+function isRecipeStep(value: unknown): value is RecipeStep {
+  return isRecord(value) && typeof value.text === "string" && isNullableString(value.section);
+}
+
+/** Type guard for a recipe. */
+export function isRecipe(value: unknown): value is Recipe {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    isNullableString(value.description) &&
+    isNullableString(value.image) &&
+    Array.isArray(value.ingredients) &&
+    value.ingredients.every((entry) => typeof entry === "string") &&
+    Array.isArray(value.steps) &&
+    value.steps.every(isRecipeStep) &&
+    isNullableString(value.recipeYield) &&
+    isNullableString(value.prepTime) &&
+    isNullableString(value.cookTime) &&
+    isNullableString(value.totalTime)
+  );
+}
+
+/** Type guard for `GET /api/items/{id}/recipe`. */
+export function isRecipeResponse(value: unknown): value is RecipeResponse {
+  return (
+    isRecord(value) &&
+    isNullableString(value.status) &&
+    isNullableString(value.error) &&
+    (value.recipe === null || isRecipe(value.recipe))
   );
 }
 

@@ -9,6 +9,8 @@ import {
   apiErrorMessage,
   isAuthConfig,
   isItemListResponse,
+  isRecipeResponse,
+  recipeRoute,
   isLoginResponse,
   isSyncedItem,
   toSyncPayload,
@@ -61,6 +63,7 @@ function makeSyncedItem(overrides: Partial<SyncedItem> = {}): SyncedItem {
     savedAt: "2026-11-11T10:00:00Z",
     updatedAt: "2026-11-11T10:00:00Z",
     syncedAt: "2026-11-11T15:21:22.226698Z",
+    extractionStatus: "ok",
     ...overrides,
   };
 }
@@ -112,6 +115,36 @@ describe("isSyncedItem / isItemListResponse", () => {
 
   it("rejects a missing total", () => {
     expect(isItemListResponse({ items: [] })).toBe(false);
+  });
+});
+
+describe("isRecipeResponse / recipeRoute", () => {
+  const recipe = {
+    name: "Soup",
+    description: null,
+    image: null,
+    ingredients: ["water"],
+    steps: [{ text: "Boil.", section: null }],
+    recipeYield: "4",
+    prepTime: null,
+    cookTime: "PT10M",
+    totalTime: null,
+  };
+
+  it("accepts an ok, a failed and a not-extracted response", () => {
+    expect(isRecipeResponse({ status: "ok", recipe, error: null })).toBe(true);
+    expect(isRecipeResponse({ status: "failed", recipe: null, error: "No Recipe." })).toBe(true);
+    expect(isRecipeResponse({ status: null, recipe: null, error: null })).toBe(true);
+  });
+
+  it("rejects a recipe with a broken step", () => {
+    const broken = { ...recipe, steps: [{ section: null }] };
+
+    expect(isRecipeResponse({ status: "ok", recipe: broken, error: null })).toBe(false);
+  });
+
+  it("fills the item ID into the route", () => {
+    expect(recipeRoute("a b")).toBe("/api/items/a%20b/recipe");
   });
 });
 
