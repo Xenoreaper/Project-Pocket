@@ -269,7 +269,7 @@ script-based extraction and later LLM output can be validated against one model.
 local `SavedPage` in `packages/shared`. On the server, `saved_items` stores the synced page plus the
 extraction result in three nullable columns (`extraction_status`, `extraction_data`,
 `extraction_error`; migration 0003). Extraction runs synchronously inside `POST /api/items` through
-the plugin registry in `backend/app/extraction/` (ADR 0003); a failure is stored, never raised. The
+the plugin registry in `backend/app/extraction/` (ADR 0004); a failure is stored, never raised. The
 recipe is served by its own endpoint so item lists stay small.
 
 | Field                               | Meaning                                                                             |

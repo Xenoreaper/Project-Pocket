@@ -1,4 +1,4 @@
-# ADR 0003 — Extraction plugins, synchronous run and storage of the result
+# ADR 0004 — Extraction plugins, synchronous run and storage of the result
 
 - **Status:** accepted
 - **Date:** 2026-12-01
