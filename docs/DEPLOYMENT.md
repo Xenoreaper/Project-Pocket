@@ -127,6 +127,21 @@ In **Clients → project-pocket**, the valid redirect URI must be `https://pocke
 Keycloak fills it from `POCKET_PUBLIC_URL` when it imports the realm on its first start. If the
 address is wrong, correct it there by hand; changing `.env` later does not update an existing realm.
 
+The browser extension logs in through its own redirect addresses and sends its own origin with
+token requests. A realm imported from this repository after 2026-11-27 already contains the Chrome
+values. For an older realm, open **Clients → project-pocket** and add:
+
+- **Valid redirect URIs:**
+  ```text
+  https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*
+  https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*
+  ```
+- **Web origins:** `chrome-extension://loefomnnakopgagmmkoejlmcaekccedf`
+
+Firefox gives every installation its own random origin (`moz-extension://<uuid>`). The extension's
+settings page shows it next to the Keycloak button; add it to **Web origins** for each Firefox that
+should log in. Without it Keycloak answers "Invalid origin" and the page says so.
+
 ## Update
 
 ```bash

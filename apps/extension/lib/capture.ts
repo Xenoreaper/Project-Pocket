@@ -310,7 +310,7 @@ export async function capturePage(
     });
   } catch (error) {
     throw new CaptureError(
-      "Could not read this page. Browsers block extensions on internal pages such as chrome:// settings.",
+      "Could not read this page. Browsers block extensions on internal pages (chrome://, about:), extension stores, PDF viewers and reader views.",
       { cause: error },
     );
   }

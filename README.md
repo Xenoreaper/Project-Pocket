@@ -21,6 +21,8 @@ filters, opens, edits and deletes saved pages. Sync, extraction and export are s
 | Backend API                          | `backend`            | FastAPI health endpoint, SQLModel/Alembic wiring, empty extraction/LLM/export packages |
 | Local stack                          | `docker-compose.yml` | Backend + web app + optional tooling container                                         |
 
+How we work with the AI coding agent (hooks, reviewer, issues): [`docs/HARNESS.md`](docs/HARNESS.md).
+
 More background: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [ADR 0001 (tech stack)](docs/decisions/0001-tech-stack.md) and
 [ADR 0002 (local-first storage)](docs/decisions/0002-local-first-storage.md).
@@ -181,6 +183,64 @@ browser stores, some PDF viewers) cannot be injected.
 
 To check for errors, open the extension's console: the **service worker** link on the extension card
 in `chrome://extensions`, or **Inspect** in `about:debugging` for Firefox.
+
+### Connect the extension to a server
+
+Optional; saving pages works without it. The popup shows **Local only. Connect to a server**, which
+opens the settings page in a tab.
+
+1. Enter the server address (for example `https://pocket.example.org` or `http://localhost:3000`)
+   and click **Continue**. The browser asks for access to exactly this address; allow it.
+2. Log in. The page shows what the server offers:
+   - **Pocket account** or **Directory (LDAP) account**: username and password;
+   - **Log in with Keycloak**: opens Keycloak's login in a window. The browser asks once more, for
+     access to Keycloak's address.
+3. The page and the popup show **Connected as …**. **Log out** forgets the connection; saved pages
+   stay.
+
+The extension has a fixed ID in both browsers, so its Keycloak redirect addresses are the same on
+every machine. Both realm files already allow them; an existing Keycloak needs them added once
+(`docs/DEPLOYMENT.md`, section 5):
+
+```text
+https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*
+https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*
+```
+
+Keycloak also checks the origin of the token request. Both realm files allow the Chrome extension
+(`chrome-extension://loefomnnakopgagmmkoejlmcaekccedf`). Firefox has a random origin per
+installation: the settings page shows it, and it must be added under **Web origins** of the Keycloak
+client. The page also shows the browser's redirect address; if it differs from the list above, use
+the one the page shows.
+
+**Smoke test for the connection** (both browsers, local stack running):
+
+1. Settings page → `http://localhost:3000` → **Continue** → allow access. Expected: a login form.
+2. Log in with a local account. There is no sign-up page yet; create one with
+   `curl -s http://localhost:8000/api/auth/register -H 'Content-Type: application/json' -d '{"username":"anna","password":"correct-horse-battery"}'`.
+   Expected: **Connected as anna** on the page and in the popup.
+3. **Log out**. Expected: the address form again; saved pages are still in the popup.
+4. With the test Keycloak (`docker compose --profile keycloak up -d`, `.env` as in "Test Keycloak in
+   Docker"): **Log in with Keycloak**, allow access, log in as `demo` / `pocket-demo`. Expected:
+   **Connected as demo**.
+5. With the test LDAP server (README, "Test LDAP server in Docker"): log in as `demo` /
+   `pocket-demo`. Expected: **Connected as demo** with "LDAP".
+
+### Sync saved pages
+
+While connected, the popup shows how many pages wait for a sync and a **Sync now** button. Each card
+shows its state: **Not synced**, **Changed** (edited since the last sync), **Synced** or
+**Sync failed** (hover for the reason). The sync runs in the background, so you can close the popup.
+
+**Smoke test for the sync** (both browsers, connected to a server):
+
+1. Save two pages, open the popup. Expected: "2 pages to sync", both cards "Not synced".
+2. Click **Sync now**. Expected: "Done: 2 synced.", both cards "Synced", "Everything is synced."
+3. Add a tag to one page. Expected: that card shows "Changed", "1 page to sync"; sync again.
+4. Check the server: `curl -s https://<server>/api/items -H "Authorization: Bearer <token>"`, or later
+   in the web app. Expected: both pages with the new tag.
+5. **Log out** in the settings. Expected: the cards no longer show a state; after logging in again
+   they show "Not synced", and a sync uploads them again without creating duplicates.
 
 ### Extension development
 

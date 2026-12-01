@@ -1,0 +1,51 @@
+/* Settings page styles. They build on the popup's stylesheet (colours, inputs,
+   buttons) and only add the layout of a full browser tab. */
+.options {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 32px 16px;
+}
+
+.options section {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.options form {
+  display: grid;
+  gap: 8px;
+}
+
+.options .form-actions {
+  margin-top: 4px;
+}
+
+.warning {
+  color: #ffd27a;
+  font-size: 13px;
+}
+
+.success {
+  color: var(--success);
+}
+
+code {
+  word-break: break-all;
+}
+
+/* Password input with the show/hide ("eye") button on its right. */
+.password-field {
+  display: flex;
+  gap: 6px;
+}
+
+.password-field input {
+  flex: 1;
+}
+
+.eye-button {
+  padding: 0 10px;
+}

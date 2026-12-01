@@ -8,6 +8,7 @@
  *
  * UI structure:
  * - header with the saved-page count;
+ * - the server connection status (login happens on the settings page);
  * - search + category filter chips;
  * - one `PageCard` per page (open, recategorise, edit tags/note, delete);
  * - a small form for creating custom categories.
@@ -15,7 +16,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { CategoryDefinition, CategoryId, SavedPage } from "@project-pocket/shared";
 import { browser } from "wxt/browser";
-import { addCategory, deletePage, getCategories, getPages, updatePage } from "../../lib/storage";
+import { getConnection, type ServerConnection } from "../../lib/connection";
+import {
+  addCategory,
+  deletePage,
+  getCategories,
+  getPages,
+  needsSync,
+  updatePage,
+} from "../../lib/storage";
+import ConnectionStatus from "./ConnectionStatus";
 import PageCard from "./PageCard";
 
 /** Filter value that matches every category. */
@@ -46,17 +56,24 @@ export default function App() {
   const [newCategory, setNewCategory] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
   const [busyPageId, setBusyPageId] = useState<string | null>(null);
+  // `null` when no server is connected; sync badges are only shown when one is.
+  const [connection, setConnection] = useState<ServerConnection | null>(null);
 
   /**
-   * Reload pages and categories together. `Promise.all` keeps the UI
-   * consistent: we never render a list filtered by a category that has not
-   * loaded yet.
+   * Reload pages, categories and the server connection together.
+   * `Promise.all` keeps the UI consistent: we never render a list filtered by
+   * a category that has not loaded yet.
    */
   const loadData = useCallback(async (): Promise<void> => {
     try {
-      const [nextPages, nextCategories] = await Promise.all([getPages(), getCategories()]);
+      const [nextPages, nextCategories, nextConnection] = await Promise.all([
+        getPages(),
+        getCategories(),
+        getConnection(),
+      ]);
       setPages(nextPages);
       setCategories(nextCategories);
+      setConnection(nextConnection ?? null);
       setError(null);
     } catch (loadError) {
       setError(errorMessage(loadError));
@@ -170,7 +187,10 @@ export default function App() {
 
   /** Confirm and delete a page. `window.confirm` is available in a popup. */
   async function handleDelete(page: SavedPage): Promise<void> {
-    const confirmed = window.confirm(`Delete "${page.title}" from your pocket?`);
+    // Deleting is local only (M2): a synced copy stays on the server, so say so.
+    const serverNote =
+      page.sync.status === "synced" ? " It stays on the server until you delete it there." : "";
+    const confirmed = window.confirm(`Delete "${page.title}" from your pocket?${serverNote}`);
     if (!confirmed) {
       return;
     }
@@ -208,6 +228,8 @@ export default function App() {
           {pages.length}
         </span>
       </header>
+
+      <ConnectionStatus connection={connection} unsyncedCount={pages.filter(needsSync).length} />
 
       <section className="search" aria-label="Search and filter">
         <label className="field-label" htmlFor="page-search">
@@ -276,6 +298,7 @@ export default function App() {
             onRecategorise={handleRecategorise}
             onSaveDetails={handleSaveDetails}
             onDelete={handleDelete}
+            showSync={connection !== null}
           />
         ))}
       </section>

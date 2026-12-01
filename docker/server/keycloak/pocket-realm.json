@@ -15,8 +15,12 @@
       "implicitFlowEnabled": false,
       "serviceAccountsEnabled": false,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["${POCKET_PUBLIC_URL}/*"],
-      "webOrigins": ["+"],
+      "redirectUris": [
+        "${POCKET_PUBLIC_URL}/*",
+        "https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*",
+        "https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*"
+      ],
+      "webOrigins": ["+", "chrome-extension://loefomnnakopgagmmkoejlmcaekccedf"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${POCKET_PUBLIC_URL}/*"

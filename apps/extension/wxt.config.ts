@@ -5,6 +5,10 @@
 // manifest.json by hand.
 import { defineConfig } from "wxt";
 
+/** Public key that fixes the Chrome extension ID (see `key` below). */
+const CHROME_PUBLIC_KEY =
+  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApE9MCyB6mw5HBotaeXoe6CEN7rBg71m+glWXHtFONEAAcw+es/PcjL2gwrdprHCnnRSzzfkgXqw3WzijWZqMfbZK4yRpfy0gvdeaLxvcONFBvzbi7FreRhkkKf3DMTCnCQ2D5M1pATrBrjLLYkmSSjoLcea31RWrP/LCQUAtv0etMosOS5EgRFLx1GadDPc7VVDlSjsM9QOn1c+xOJMKURbwrF8ezZCaexabpzauBvVx0gu2Kt1RWnmzBrkEA6Cj0IFvsFgcNaUSRdpOukqyPj8y0SzyJ7nneFwUoHSz63FY56JsW+7TrZVcvZdMUCsWlQevlzENzqds5bI8K7qf9wIDAQAB";
+
 export default defineConfig({
   // The React module teaches WXT how to compile .tsx files and inject React.
   modules: ["@wxt-dev/module-react"],
@@ -22,7 +26,22 @@ export default defineConfig({
     // - contextMenus: build "Save to Pocket ▸ category"
     // - activeTab + scripting: inject the capture function only after the
     //   user clicks our menu item. We do NOT request <all_urls> or "tabs".
-    permissions: ["storage", "contextMenus", "activeTab", "scripting"],
+    // M2 adds:
+    // - identity: opens Keycloak's login page in a separate browser window
+    //   (identity.launchWebAuthFlow) and catches the redirect back.
+    permissions: ["storage", "contextMenus", "activeTab", "scripting", "identity"],
+
+    // Access to the Pocket server (and Keycloak) is optional: the browser asks
+    // the user when they connect, and only for that one address. The patterns
+    // below are the upper limit of what may be requested, not what is granted.
+    optional_host_permissions: ["http://*/*", "https://*/*"],
+
+    // Chrome derives an unpacked extension's ID from its folder path, so every
+    // machine would get another ID and another Keycloak redirect address. A
+    // fixed public key fixes the ID to loefomnnakopgagmmkoejlmcaekccedf. It is
+    // public by design and no secret; the matching private key was discarded,
+    // because only store packaging would need it. Firefox uses the gecko id.
+    ...(browser === "firefox" ? {} : { key: CHROME_PUBLIC_KEY }),
 
     // Firefox-specific metadata. WXT injects this key only into the Firefox
     // manifest; Chrome would otherwise warn about an unknown key.

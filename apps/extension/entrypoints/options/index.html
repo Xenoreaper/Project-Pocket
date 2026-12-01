@@ -1,0 +1,20 @@
+<!doctype html>
+<!--
+  Options entrypoint. WXT turns this file into the extension's settings page.
+  The meta tag below becomes `options_ui.open_in_tab` in the manifest: the page
+  opens as a normal tab, so the browser's permission prompt and the Keycloak
+  login window cannot close it (a popup would close and lose the login).
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>Project Pocket — Server connection</title>
+  </head>
+  <body>
+    <!-- React mounts into this element (see main.tsx). -->
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

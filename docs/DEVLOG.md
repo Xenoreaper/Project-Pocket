@@ -10,18 +10,142 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 (accounts and sync). Backend side done, including LDAP; clients still open.
-- **Works:** saving pages locally in the extension (Chromium + Firefox); backend with local
-  accounts, Keycloak login and LDAP login (checked against real servers by
-  `make integration-test`), item sync API; deployment on the home server.
-- **Next:** task 6, the extension's connection settings and login.
-- **Open checks:** LDAP is not on the home server; no browser login yet (no client has one); the
-  sync flow has no client yet.
-- **Open risk:** password checks failed sporadically on one laptop on 2026-11-16 (see the log
-  entry); the home server is not affected.
-- **Known gap:** `.env.example` lacks `KEYCLOAK_PORT` and `KEYCLOAK_ADMIN_PASSWORD`.
+- **Milestone:** M2 (accounts and sync). Backend, extension login and sync done and tested; agent
+  harness in place.
+- **Works:** saving pages (Chromium + Firefox); backend with local, Keycloak and LDAP login;
+  deployment on the home server; extension login and sync against it; hooks, reviewer and commands
+  for the agent (`docs/HARNESS.md`).
+- **Next:** the team reviews and merges the harness pull request (issue #1); then the remaining
+  issues and the next features, several agents in parallel.
+- **Open checks:** the new CI jobs (coverage limits, integration test) on GitHub; the Keycloak login
+  in Firefox (deferred).
+- **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-01: agent harness (hooks, reviewer, commands, CI) and issues as the plan
+
+- Goal: the task loop and quality rules of `AGENTS.md` should be enforced, not only written down
+  (grading criterion "Harness Engineering"). Decision and trade-offs: ADR 0003.
+- Hooks in `.claude/settings.json`: every edited file is formatted at once (about 1 s); before the
+  agent may finish, Prettier, ESLint, `tsc`, Vitest, Ruff and pytest run for the changed areas, and
+  red checks send it back once. The check covers everything the branch changed against `main`, so
+  it also works after the agent committed.
+- Reviewer subagent (read-only, Sonnet) and the commands `/task`, `/review`, `/devlog`. The
+  reviewer's first run, on the harness itself, found real problems that were then fixed: a
+  misleading formatter error while Docker is down, unsafe quoting of file paths, an over-stated loop
+  guard, invisible warnings, GNU-only shell commands, quoted paths with spaces. Its second run found
+  that the check hook and the reviewer only looked at uncommitted work (useless once agents commit)
+  and that the deny rules were easy to get around (`git push hse x --force`, `git push -u hse
+main`, …). Fixed with the branch base and a guard hook.
+- Decided with the team (chat, 2026-12-01): **humans approve and merge, agents do the rest.**
+  Agents create branches, commit, push branches to the course repository and open pull requests;
+  they never approve, merge, push to `main`, force-push or rewrite pushed history. This replaces
+  the original rule that agents never commit or push (`AGENTS.md` §3 rule 1, §7a). Enforced by the
+  guard hook `.claude/hooks/guard-git.sh` (PreToolUse, reads the whole command) and deny rules; the
+  guard is strict on purpose and also blocks commands that merely mention such a push.
+- `make harness-test`: 30 cases (format hook, check hook, guard hook).
+- The check hook caught two original prompts that were copied without formatting; they are now
+  kept word for word and excluded from Prettier.
+- `docs/prompts/` (original prompts), `docs/HARNESS.md` (how it works, reflection with real cases).
+- CI (approved by the team in chat): coverage limits and a new job running
+  `make integration-test`; CI runs on pull requests and on pushes to `main`. `make verify` now
+  uses the same coverage limits. Current coverage (lines / functions): backend 96 % (limit 90 %),
+  shared 98 % / 96 % (limits 95 / 90), extension 93 % / 96 % (90 / 85), web 100 % / 100 % (90 / 85).
+  Locally green; not yet run on GitHub.
+- Decided: GitHub Issues in the course repository are the plan, the repository is the log
+  (`AGENTS.md` §7a). For a task the team gives, the agent creates the issue itself; new ideas are
+  drafted first and created after the team's OK. Issue #1 is this harness.
+
+### 2026-11-29: sync tested in the browser
+
+- Chromium (Keycloak user) and Firefox (local account) against the home server: pages synced, an
+  edited page became "Changed" and was uploaded again, the offline case showed a clear message and
+  kept the change. The server held 3 and 2 pages for the two users, no duplicates, each user only
+  their own.
+- Firefox's red "!" came from a protected page (Firefox blocks extensions there, as Chrome does on
+  chrome:// pages); the error message now names those page types.
+- Long-term check passed: after more than 30 idle minutes the extension was still connected and
+  synced (offline token).
+- Decided: automatic sync will be built; `AGENTS.md` §6 must be changed first (backlog entry).
+
+### 2026-11-27: Keycloak logged the extension out after 30 idle minutes
+
+- Browser test: in Chromium the connection was gone after a while. Cause: a normal Keycloak refresh
+  token dies with Keycloak's session after 30 idle minutes; the next sync then failed to renew the
+  token and logged out (and reset the sync states), as designed for a refused refresh.
+- Fix: the extension asks for `offline_access`. The offline refresh token lasts until logout (30 days
+  idle by default) and is revoked on logout via the revocation endpoint. The test realm's demo user
+  now has the default roles, which include `offline_access`.
+- Verified against the test Keycloak: offline token issued (30 days), revoked on logout, refused
+  afterwards. 147 extension tests, 13 realm tests.
+- Open: Firefox showed a red "!" badge when saving and 0 pages; cause not found yet (console output
+  requested).
+
+### 2026-11-27: sync saved pages (M2 tasks 7+8)
+
+- "Sync now" in the popup sends a message to the background worker, which uploads every page that
+  is not synced yet, one by one (`apps/extension/lib/sync.ts`). Each successful page is marked
+  `synced` at once, so a stopped sync loses nothing. Only one sync runs at a time.
+- Rules: an edited synced page becomes `pending`; a page edited during its upload stays unsynced;
+  a refused page (4xx) is marked `error` and the others continue; offline or 5xx stops the run;
+  401 logs out; logout resets every page to `local`. Cards show the state, the delete dialog warns
+  that a synced page stays on the server.
+- A test found that two changes within one millisecond got the same `updatedAt`, so a page edited
+  during its upload could be marked synced. `updatedAt` now always increases (`nextUpdatedAt`).
+- Verified: 146 extension tests (27 new for sync, sync state and popup). Not verified yet: a sync
+  in a real browser against the home server.
+- Backlog: automatic sync, deleting synced pages on the server.
+
+### 2026-11-27: first real extension login (Chromium, home server, Keycloak)
+
+- After adding the Chrome extension origin under "Web origins" of the server's Keycloak client, the
+  extension logged in through Keycloak against the home server: "Connected as silas".
+- Password login with a local account in Firefox against the home server: works, including
+  logout (saved pages stay). The account was created directly in the backend container, because
+  registration is closed on the server.
+- Deferred on purpose: the Keycloak login in Firefox (its random `moz-extension://` origin must
+  first be added to "Web origins").
+
+### 2026-11-27: Keycloak refused the extension's token request
+
+- First real test on the home server: the Keycloak window worked, but the code exchange failed.
+  Cause: the browser sends the extension's origin with the token request, and Keycloak answers
+  `403 Invalid origin` for an origin missing from the client's "Web origins". The earlier replay
+  script sent no origin, so it missed this.
+- Both realms now allow `chrome-extension://loefomnnakopgagmmkoejlmcaekccedf`; verified against the
+  test Keycloak (that origin gets a token, another one still 403). Firefox origins are random per
+  install, so the settings page shows the origin to add, and a 403 now says exactly that.
+- The home server's realm needs the Chrome origin (and each Firefox origin) added by hand.
+
+### 2026-11-27: login failed on the laptop: the machine miscomputes Argon2
+
+- The manual test of task 6 failed with "Wrong username or password" for the correct password.
+  Cause: on this one laptop, Argon2 gives different results for identical input (up to 19 of 100
+  runs, on the host and in Docker, at times even single-threaded); a fresh hash failed its own check
+  42 of 100 times, and a tool crashed with a segmentation fault the same day. The stored hash of the
+  test user was therefore wrong from the start. The home server passed the same check (500 of 500).
+- Conclusion: an unstable machine (memory or CPU, or the kernel 7.3.x), not a code bug. No code
+  change; the extension login is tested against the home server or another machine instead.
+- Added a show/hide ("eye") button to the password field of the settings page, with a test.
+
+### 2026-11-27: extension connects to a server (M2 task 6)
+
+- Settings page (`entrypoints/options/`, opens in a tab) and a status line in the popup. The user
+  enters the server address; the browser asks for access to exactly that address
+  (`optional_host_permissions`), then the page shows the login the server offers.
+- Password login (local accounts and LDAP) stores the Pocket token. Keycloak login runs with PKCE
+  through `identity.launchWebAuthFlow`; the access token is renewed shortly before expiry, and a
+  refused refresh removes the connection. Logout ends the session at the server or Keycloak (best
+  effort) and never touches saved pages.
+- Chrome gets a fixed public `key`, so the extension ID and its Keycloak redirect address are equal
+  on every machine. Both realm files allow the Chrome and Firefox redirect addresses.
+- Verified: 117 extension tests (44 new for connection and Keycloak, 11 for the pages), realm tests,
+  built manifests of both browsers, and a replay of the extension's Keycloak flow against the real
+  test Keycloak: both redirect addresses accepted, a foreign one refused, wrong PKCE verifier
+  refused, token exchange and refresh work, backend accepts the token, refresh refused after logout.
+- Not verified: a login in a real Chromium or Firefox (manual smoke test in the README), and the
+  Firefox redirect address, which is computed from the add-on ID and not yet seen in Firefox.
 
 ### 2026-11-16: LDAP login, contract, integration and coverage tests
 

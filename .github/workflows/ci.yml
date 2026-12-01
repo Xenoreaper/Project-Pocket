@@ -1,16 +1,24 @@
 # Continuous integration: every push and pull request.
 #
-# Two independent jobs keep failures easy to read:
-#   typescript — lint, format, type check, tests, both browser builds, web build
-#   backend    — Ruff, Alembic migration smoke test, pytest
+# Three independent jobs keep failures easy to read:
+#   typescript  — lint, format, type check, tests with coverage limits, builds
+#   backend     — Ruff, Alembic migration smoke test, pytest with coverage limit
+#   integration — the real stack with Keycloak and LDAP (make integration-test)
+#
+# The same checks run locally (make verify, make integration-test) and inside
+# the agent loop (.claude/hooks, see docs/HARNESS.md), so CI is the last of
+# three nets, not the first.
 #
 # No deployment and no secrets. Versions are pinned to the same major versions
 # as the Docker toolchain (Node 24, pnpm 12, Python 3.12) so CI matches local
 # development.
 name: CI
 
+# Pull requests run CI once; pushes only on main (after a merge). Running on
+# every branch push as well would run each job twice for an open pull request.
 on:
   push:
+    branches: [main]
   pull_request:
 
 # A new push cancels the previous run of the same branch/PR.
@@ -52,8 +60,10 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
-      - name: Tests
-        run: pnpm test
+      # Runs every Vitest suite once and fails if a package drops below its
+      # coverage limit (set in each package's "coverage" script).
+      - name: Tests with coverage
+        run: pnpm coverage
 
       # Building both targets proves the extension is really cross-browser.
       - name: Build extension (Chrome)
@@ -94,5 +104,22 @@ jobs:
         env:
           POCKET_DATABASE_URL: sqlite:///./data/ci-test.db
 
-      - name: Tests
-        run: uv run pytest
+      # --cov-fail-under turns the coverage report into a check: below 90 %
+      # of the backend's lines covered, the job fails.
+      - name: Tests with coverage
+        run: uv run pytest --cov=app --cov-report=term-missing --cov-fail-under=90
+
+  integration:
+    name: Integration (real Keycloak and LDAP)
+    runs-on: ubuntu-latest
+    # Starts containers and pulls Keycloak, so it gets a generous limit.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The script builds the stack in a throwaway Compose project, logs in
+      # with the test Keycloak and the test LDAP server, uploads a page, and
+      # removes everything afterwards. It uses only public test credentials
+      # from the repository; no secrets are needed.
+      - name: Integration tests
+        run: sh docker/integration/run.sh

@@ -5,6 +5,8 @@
  * 1. Build the right-click menu with one submenu entry per category.
  * 2. On a menu click, capture the active tab and save it locally.
  * 3. Show the result on the toolbar badge.
+ * 4. Run a sync when the popup asks for one (`lib/sync.ts`). It runs here, not
+ *    in the popup, so it continues when the popup closes.
  *
  * The background script is not always running. Chrome/Firefox start it for an
  * event (install, startup, menu click, storage change) and may suspend it
@@ -15,6 +17,7 @@ import { browser } from "wxt/browser";
 import { categoryIdFromMenuItem, installCategoryMenu } from "../lib/context-menu";
 import { savePageFromMenu, showSaveBadge } from "../lib/save-flow";
 import { CATEGORY_KEY_PREFIX, getCategories } from "../lib/storage";
+import { isSyncRequest, runSync } from "../lib/sync";
 
 /**
  * Rebuild the context menu from the current built-in and custom categories.
@@ -81,6 +84,18 @@ export default defineBackground(() => {
       return;
     }
     void handleMenuClick(info.menuItemId, tab?.id);
+  });
+
+  // Message passing: the popup sends { type: "pocket:sync" }. Returning `true`
+  // tells the browser that `sendResponse` will be called later, after the
+  // asynchronous sync. This form works in Chrome and Firefox alike; returning
+  // a promise from the listener is not supported everywhere.
+  browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!isSyncRequest(message)) {
+      return undefined;
+    }
+    void runSync().then(sendResponse);
+    return true;
   });
 
   // Ensure the menu exists on the very first run (and after a dev reload).
