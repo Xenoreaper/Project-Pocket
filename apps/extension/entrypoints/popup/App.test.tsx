@@ -13,6 +13,7 @@ import {
   addCategory,
   getCategories,
   getPage,
+  getPages,
   savePage,
   setSyncState,
   updatePage,
@@ -410,5 +411,21 @@ describe("popup tag filter and sorting", () => {
     // Title order ignores case: "apple pie" comes before "Banana soup".
     fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "title" } });
     expect(visibleTitles()).toEqual(["apple pie", "Banana soup", "Cherry tart"]);
+  });
+
+  it("drops the tag filter when no page has that tag any more", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "sweet" } });
+    expect(visibleTitles()).toEqual(["apple pie"]);
+
+    // Retag the only page that had "sweet": the filter must not hide everything.
+    const apple = (await getPages()).find((page) => page.title === "apple pie");
+    await updatePage(apple?.id ?? "", { tags: [] });
+
+    await waitFor(() => expect(visibleTitles()).toHaveLength(3));
+    expect(screen.getByLabelText("Tag")).toHaveValue("");
   });
 });

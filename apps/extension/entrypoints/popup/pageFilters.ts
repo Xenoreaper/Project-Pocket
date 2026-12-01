@@ -64,6 +64,11 @@ export function filterPages(pages: readonly SavedPage[], filters: ListFilters): 
   });
 }
 
+/** Compare two ISO timestamps; plain `<` on same-format ISO strings is chronological. */
+function compareIso(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
  * Return a sorted copy (the input is never mutated; React state must not be).
  * `savedAt` is an ISO timestamp, so comparing the strings sorts by time.
@@ -73,13 +78,13 @@ export function sortPages(pages: readonly SavedPage[], order: SortOrder): SavedP
   const copy = [...pages];
   switch (order) {
     case "oldest":
-      return copy.sort((a, b) => a.savedAt.localeCompare(b.savedAt));
+      return copy.sort((a, b) => compareIso(a.savedAt, b.savedAt));
     case "title":
       // `sensitivity: "base"` ignores case and accents: "apple" sorts with "Apple".
       return copy.sort((a, b) =>
         a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
       );
     default:
-      return copy.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+      return copy.sort((a, b) => compareIso(b.savedAt, a.savedAt));
   }
 }
