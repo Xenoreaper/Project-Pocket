@@ -72,7 +72,7 @@ pocket.
       password login in Firefox against the home server; Keycloak in Firefox deferred)
 - [x] Extension sync button with retry and conflict handling (no data loss offline) (tested in
       Chromium and Firefox against the home server)
-- [ ] Web app login (local, Keycloak and LDAP) and item list
+- [x] Web app login (local, Keycloak and LDAP) and item list (#3, PR #28)
 - [ ] M2 documentation: ADR for accounts and sync, `ARCHITECTURE.md` updated
 
 **Acceptance criteria:**
@@ -92,9 +92,9 @@ pocket.
 
 Goal: script-based extraction first, LLM only as a validated fallback.
 
-- [ ] Extraction plugin interface per project type
-- [ ] Recipe plugin: schema.org JSON-LD → `recipe-scrapers` → HTML heuristics
-- [ ] Pydantic validation of extracted recipes
+- [x] Extraction plugin interface per project type (#6, PR #29)
+- [~] Recipe plugin: schema.org JSON-LD done (#6); `recipe-scrapers` and HTML heuristics open
+- [x] Pydantic validation of extracted recipes (#6)
 - [ ] LLM provider interface implementation (at least one provider) behind a config flag
 - [ ] Tests with saved HTML fixtures; LLM mocked, no network
 
@@ -157,6 +157,9 @@ starts.
 - [ ] Mobile app: wrap the PWA with Capacitor
 
 ## Backlog
+
+The backlog now lives in GitHub Issues (label `idea`) in the course repository; the drafts
+below were copied there on 2026-12-01 and are kept for reference.
 
 New feature ideas are added here as ready-to-paste GitHub issue drafts before they are implemented.
 Copy the title, description and acceptance criteria into GitHub Projects; do not implement directly

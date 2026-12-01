@@ -176,7 +176,9 @@ recipe page, and keep Project Pocket pinned so the toolbar badge is visible.
 5. Change the card's category, then click **Edit** to add comma-separated tags and a note. Close and
    reopen the popup. Expected: the changes are still there.
 6. Add a custom category at the bottom of the popup, then right-click a page. Expected: the new
-   category is in the **Save to Pocket** submenu.
+   category is in the **Save to Pocket** submenu. Rename it (**Rename**) — expected: the menu and
+   the chips show the new name and the pages keep their category. Delete it (**Delete**) and move
+   its pages to another category — expected: the menu no longer lists it.
 7. Click **Delete** on a card and confirm. Expected: the card is gone.
 8. Try to save `chrome://settings` or `about:preferences`. Expected: the badge shows `!` and nothing
    is saved.

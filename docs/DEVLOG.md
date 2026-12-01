@@ -10,18 +10,38 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 (accounts and sync). Backend, extension login and sync done and tested; agent
-  harness in place.
-- **Works:** saving pages (Chromium + Firefox); backend with local, Keycloak and LDAP login;
-  deployment on the home server; extension login and sync against it; hooks, reviewer and commands
-  for the agent (`docs/HARNESS.md`).
-- **Next:** the team reviews and merges the harness pull request (issue #1); then the remaining
-  issues and the next features, several agents in parallel.
-- **Open checks:** the new CI jobs (coverage limits, integration test) on GitHub; the Keycloak login
-  in Firefox (deferred).
+- **Milestone:** M2 features done (open: docs #4, Keycloak in Firefox #5); M3 started.
+- **Works:** saving pages, tag filter and sorting in the popup (Chromium + Firefox); backend with
+  local, Keycloak and LDAP login; recipe extraction from JSON-LD; web app with login and list;
+  deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
+- **Next:** merge #21 (category management, built with GLM); fix the hanging logout in the extension;
+  M2 docs (#4); then #8/#9 (web filters, recipe view) and #7 (LLM fallback).
+- **Open checks:** the home server still runs the pre-#28 code; the Keycloak login in Firefox.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-01: three features by parallel agents; red main after merging
+
+- Three Sonnet agents worked in parallel, each in its own Git worktree, through the `/task` loop:
+  #3 web login and list (PR #28), #6 recipe extraction from JSON-LD (PR #29), #20 popup tag filter
+  and sorting (PR #30). Each ran `make verify` and the reviewer subagent; the humans pushed (agents
+  may not yet push from this machine), tested all three together on a local test branch with the
+  test Keycloak, approved and merged.
+- Manual checks passed: recipe extracted from a Chefkoch recipe page (`@graph` with `Recipe`);
+  magazine articles without recipe JSON-LD correctly "failed"; web login with Keycloak, reload keeps
+  the login, phone width; tag filter, click-to-filter and sorting in Chromium and Firefox.
+- **CI on `main` went red after the merges** (#31): #29 added the required field `extractionStatus`
+  to `SyncedItem`, the web test helper from #28 did not set it. Each pull request was green against
+  the old `main`; only the combination broke. Fixed in #31. Lesson: when another pull request
+  touching shared types was merged, merge `main` into the next branch and let CI run again before
+  merging it.
+- First task delegated to GLM 5.3 (`/delegate`, #21 category management): good structure and
+  comments; two weak tests and missing accessibility details, found by the reviewer subagent and
+  fixed by GLM in a follow-up. GLM could not commit, because a local command-rewriting hook changes
+  `git commit` so the permission rule no longer matches; the coordinator committed.
+- Found in testing: logging out of the extension hangs when the server is unreachable (it waits for
+  the server before forgetting the login locally). Not fixed yet.
 
 ### 2026-12-01: agent harness (hooks, reviewer, commands, CI) and issues as the plan
 

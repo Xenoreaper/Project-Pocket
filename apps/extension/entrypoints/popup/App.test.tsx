@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import type { CategoryId } from "@project-pocket/shared";
 import {
+  CATEGORY_KEY_PREFIX,
   addCategory,
   getCategories,
   getPage,
@@ -193,6 +194,229 @@ describe("popup App", () => {
     expect(within(select).getByRole("option", { name: "Weekend cooking" })).toBeInTheDocument();
     expect(select).toHaveValue(custom.id);
     expect(page.category).toBe(custom.id);
+  });
+});
+
+describe("popup category management", () => {
+  /** The management list at the bottom of the popup, scoped for queries. */
+  async function findManager() {
+    return within(await screen.findByRole("list", { name: "Custom categories" }));
+  }
+
+  it("lists custom categories with rename and delete, but not the built-ins", async () => {
+    await addCategory("Weekend cooking");
+    render(<App />);
+
+    const manager = await findManager();
+    expect(manager.getByText("Weekend cooking")).toBeInTheDocument();
+    // Exactly one row means exactly one Rename/Delete pair; the built-in
+    // categories appear elsewhere (chips) but never get these buttons.
+    expect(manager.getAllByRole("button", { name: "Rename" })).toHaveLength(1);
+    expect(manager.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+  });
+
+  it("renames a custom category and keeps its ID for existing pages", async () => {
+    const category = await addCategory("Weekend cooking");
+    const page = await seedPage({ category: category.id });
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Rename" }));
+
+    // The inline field starts from the current label.
+    const field = manager.getByLabelText("New name for Weekend cooking");
+    expect(field).toHaveValue("Weekend cooking");
+    fireEvent.change(field, { target: { value: "Sunday baking" } });
+    fireEvent.click(manager.getByRole("button", { name: "Save" }));
+
+    // The edit form closed and chip plus storage show the new label.
+    expect(await screen.findByRole("button", { name: /^Sunday baking/ })).toBeInTheDocument();
+    expect((await getCategories()).find((entry) => entry.id === category.id)?.label).toBe(
+      "Sunday baking",
+    );
+    // The page was never rewritten: it still uses the old category ID.
+    expect((await getPage(page.id))?.category).toBe(category.id);
+  });
+
+  it("shows an error inside the form and keeps it open when the new name is taken", async () => {
+    await addCategory("Weekend cooking");
+    await addCategory("Baking");
+    render(<App />);
+
+    const manager = await findManager();
+    // Custom categories are sorted by label, so "Baking" is the first row.
+    fireEvent.click(manager.getAllByRole("button", { name: "Rename" })[0]!);
+    fireEvent.change(manager.getByLabelText("New name for Baking"), {
+      target: { value: "weekend cooking" },
+    });
+    fireEvent.click(manager.getByRole("button", { name: "Save" }));
+
+    // The message appears twice: inline in the form (scoped by its label so
+    // the query does not hit the banner as well) and in the shared banner.
+    const form = manager.getByRole("form", { name: "Rename Baking" });
+    expect(await within(form).findByRole("alert")).toHaveTextContent(/already exists/i);
+    expect(await screen.findAllByRole("alert")).toHaveLength(2);
+    // Still in edit mode, so the user can correct the name.
+    expect(manager.getByLabelText("New name for Baking")).toBeInTheDocument();
+  });
+
+  it("moves keyboard focus into the rename form and back to its row on close", async () => {
+    await addCategory("Weekend cooking");
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Rename" }));
+
+    // `autoFocus` lands keyboard users in the text field when the form opens.
+    expect(manager.getByLabelText("New name for Weekend cooking")).toHaveFocus();
+
+    fireEvent.click(manager.getByRole("button", { name: "Cancel" }));
+
+    // Closing the form returns focus to the row's "Rename" button instead of
+    // dropping it on <body>.
+    await waitFor(() => {
+      expect(manager.getByRole("button", { name: "Rename" })).toHaveFocus();
+    });
+  });
+
+  it("moves keyboard focus into the delete form and to the list after the delete", async () => {
+    await addCategory("Weekend cooking");
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Delete" }));
+
+    // Focus lands on the move-target select when the form opens.
+    expect(manager.getByLabelText("Move its pages to")).toHaveFocus();
+
+    fireEvent.click(manager.getByRole("button", { name: "Delete category" }));
+
+    // The row is gone with the category, so focus falls back to the list.
+    // The list *is* the `manager` scope, and `within` only finds descendants,
+    // so it is looked up at screen level instead.
+    const list = screen.getByRole("list", { name: "Custom categories" });
+    await waitFor(() => {
+      expect(list).toHaveFocus();
+    });
+  });
+
+  it("closes the open form when its category disappears from storage", async () => {
+    const category = await addCategory("Weekend cooking");
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Rename" }));
+    expect(manager.getByLabelText("New name for Weekend cooking")).toBeInTheDocument();
+
+    // Simulate the definition vanishing while the form is open (deleted in
+    // another popup window). The storage event makes `App` reload, and the
+    // manager drops form state that points at the missing category.
+    await fakeBrowser.storage.local.remove(`${CATEGORY_KEY_PREFIX}${category.id}`);
+
+    await waitFor(() => {
+      expect(manager.queryByLabelText(/New name for/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("closes the rename form without saving on Cancel", async () => {
+    await addCategory("Weekend cooking");
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Rename" }));
+    fireEvent.change(manager.getByLabelText("New name for Weekend cooking"), {
+      target: { value: "Sunday baking" },
+    });
+    fireEvent.click(manager.getByRole("button", { name: "Cancel" }));
+
+    expect(manager.queryByLabelText(/New name for/)).not.toBeInTheDocument();
+    expect(
+      (await getCategories()).find((entry) => entry.label === "Weekend cooking"),
+    ).toBeDefined();
+  });
+
+  it("deletes a custom category and moves its pages to the chosen category", async () => {
+    const category = await addCategory("Weekend cooking");
+    const page = await seedPage({ category: category.id });
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Delete" }));
+
+    // The delete form names the affected pages and defaults to Other.
+    expect(manager.getByText("1 page uses this category.")).toBeInTheDocument();
+    const moveSelect = manager.getByLabelText("Move its pages to");
+    expect(moveSelect).toHaveValue("other");
+
+    fireEvent.change(moveSelect, { target: { value: "recipes" satisfies CategoryId } });
+    fireEvent.click(manager.getByRole("button", { name: "Delete category" }));
+
+    await waitFor(async () => {
+      expect((await getPage(page.id))?.category).toBe("recipes");
+    });
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(false);
+    // The row is gone together with the category.
+    expect(manager.queryByText("Weekend cooking")).not.toBeInTheDocument();
+  });
+
+  it("moves pages to Other by default when deleting", async () => {
+    const category = await addCategory("Weekend cooking");
+    const page = await seedPage({ category: category.id });
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Delete" }));
+    fireEvent.click(manager.getByRole("button", { name: "Delete category" }));
+
+    await waitFor(async () => {
+      expect((await getPage(page.id))?.category).toBe("other");
+    });
+  });
+
+  it("does not delete when Cancel is clicked", async () => {
+    const category = await addCategory("Weekend cooking");
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Delete" }));
+    fireEvent.click(manager.getByRole("button", { name: "Cancel" }));
+
+    expect(manager.getByText("Weekend cooking")).toBeInTheDocument();
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(true);
+  });
+
+  it("renders a page with a missing category definition and lets the user move it", async () => {
+    // Simulate a lost definition: store the page first, then remove the
+    // category record behind its ID.
+    const category = await addCategory("Weekend cooking");
+    const page = await seedPage({ category: category.id });
+    await fakeBrowser.storage.local.remove(`${CATEGORY_KEY_PREFIX}${category.id}`);
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Test soup" });
+    // The card still renders; the select shows the raw ID as its label.
+    const select = screen.getByLabelText("Category for Test soup");
+    expect(select).toHaveValue(category.id);
+    expect(within(select).getByRole("option", { name: category.id })).toBeInTheDocument();
+
+    // The page is movable: picking a known category persists the change.
+    fireEvent.change(select, { target: { value: "lyrics" satisfies CategoryId } });
+    await waitFor(async () => {
+      expect((await getPage(page.id))?.category).toBe("lyrics");
+    });
+    expect(select).toHaveValue("lyrics");
+  });
+
+  it("updates the delete hint when several pages use the category", async () => {
+    const category = await addCategory("Weekend cooking");
+    await seedPage({ category: category.id });
+    await seedPage({ url: "https://example.com/second", category: category.id });
+    render(<App />);
+
+    const manager = await findManager();
+    fireEvent.click(manager.getByRole("button", { name: "Delete" }));
+
+    expect(manager.getByText("2 pages use this category.")).toBeInTheDocument();
   });
 });
 
