@@ -1,70 +1,381 @@
 /**
- * Start-page tests.
- *
- * We replace the global `fetch` with a fake so the tests never touch the
- * network (AGENTS.md: no network in unit tests). Each test checks a state the
- * user can actually see.
+ * Tests of the whole web app: login, list, paging, logout, expired tokens and
+ * the Keycloak redirect. Every test replaces `fetch` with a fake (see
+ * `test-helpers.ts`), so nothing touches the network.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import App from "./App";
+import { PAGE_SIZE } from "./ItemList";
+import { headerOf, installFetch, json, makeItem } from "./test-helpers";
 
-/** Build a minimal fake Response-like object for fetchHealth. */
-function mockFetch(status: number, body: unknown) {
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+const ISSUER = "https://keycloak.example.org/realms/pocket";
+const FUTURE = "2999-01-01T00:00:00Z";
+
+/** Routes every test needs: health and the auth config of a plain server. */
+function baseRoutes(oidc: { issuer: string; clientId: string } | null = null) {
+  return {
+    "GET /api/health": () => json({ status: "ok", version: "0.1.0" }),
+    "GET /api/auth/config": () =>
+      json({ provider: oidc ? "keycloak" : "local", registrationEnabled: false, oidc }),
+  };
 }
 
+/** Store a Pocket session as an earlier visit would have. */
+function storePocketSession(expiresAt = FUTURE) {
+  localStorage.setItem(
+    "pocket.session",
+    JSON.stringify({ kind: "pocket", token: "pkt_stored", expiresAt, displayName: "Ada" }),
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
 afterEach(() => {
-  // Undo vi.stubGlobal so tests cannot leak the fake fetch into each other.
   vi.unstubAllGlobals();
 });
 
-describe("App", () => {
-  it("shows the backend health result", async () => {
-    const fetchMock = mockFetch(200, { status: "ok", version: "0.1.0" });
-
+describe("login with username and password", () => {
+  it("logs in, stores the token and shows the list", async () => {
+    const fetchMock = installFetch({
+      ...baseRoutes(),
+      "POST /api/auth/login": () =>
+        json({
+          token: "pkt_new",
+          expiresAt: FUTURE,
+          user: { id: "u1", displayName: "Ada" },
+        }),
+      "GET /api/items": () => json({ items: [makeItem()], total: 1 }),
+    });
     render(<App />);
 
-    expect(await screen.findByText(/backend is healthy/i)).toBeInTheDocument();
-    expect(screen.getByText("0.1.0")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith("/api/health", expect.any(Object));
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+
+    expect(await screen.findByText("Pasta")).toBeInTheDocument();
+    // The credentials went to the server as JSON.
+    const loginCall = fetchMock.mock.calls.find(([url]) => url === "/api/auth/login");
+    expect(JSON.parse(String(loginCall?.[1]?.body))).toEqual({
+      username: "ada",
+      password: "secret",
+    });
+    // The list request carried the new token, and the session was stored.
+    const itemsCall = fetchMock.mock.calls.find(([url]) => String(url).startsWith("/api/items"));
+    expect(headerOf(itemsCall?.[1], "Authorization")).toBe("Bearer pkt_new");
+    expect(localStorage.getItem("pocket.session")).toContain("pkt_new");
   });
 
-  it("shows an error and a retry button when the backend is unreachable", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("connection refused")));
-
+  it("shows the server's message for a wrong password and stays on the form", async () => {
+    installFetch({
+      ...baseRoutes(),
+      "POST /api/auth/login": () => json({ detail: "Invalid username or password." }, 401),
+    });
     render(<App />);
 
-    expect(await screen.findByText(/could not reach the backend/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or password.");
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
   });
 
-  it("names the HTTP status when the backend answers with an error", async () => {
-    mockFetch(502, { detail: "Bad gateway" });
-
+  it("says so when the server cannot be reached", async () => {
+    installFetch({
+      ...baseRoutes(),
+      "POST /api/auth/login": () => {
+        throw new TypeError("network down");
+      },
+    });
     render(<App />);
 
-    expect(await screen.findByText(/HTTP 502/)).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be reached/i);
   });
 
-  it("asks again after a click on retry", async () => {
-    // First call fails, the second succeeds: the retry must load the result.
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("connection refused"))
-      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ version: "0.1.0" }) });
-    vi.stubGlobal("fetch", fetchMock);
+  it("hides the Keycloak button when the server does not announce it", async () => {
+    installFetch(baseRoutes());
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /retry/i }));
+    await screen.findByLabelText("Username");
+    // Wait until the config request had its chance to show the button.
+    await screen.findByText(/backend is healthy/i);
+    expect(screen.queryByRole("button", { name: /keycloak/i })).not.toBeInTheDocument();
+  });
+});
 
-    expect(await screen.findByText(/backend is healthy/i)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+describe("list of synced pages", () => {
+  it("shows title, site, category and tags, and links only to http(s) pages", async () => {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () =>
+        json({
+          items: [
+            makeItem({ id: "a", title: "Pasta" }),
+            makeItem({ id: "b", title: "Evil", url: "javascript:alert(1)", siteName: null }),
+          ],
+          total: 2,
+        }),
+    });
+    render(<App />);
+
+    const link = await screen.findByRole("link", { name: "Pasta" });
+    expect(link).toHaveAttribute("href", "https://example.org/pasta");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText(/Example Kitchen/)).toBeInTheDocument();
+    expect(screen.getAllByText("Recipes")).toHaveLength(2);
+    expect(screen.getAllByText("dinner")).toHaveLength(2);
+    // A javascript: address is shown as plain text, never as a link.
+    expect(screen.getByText("Evil")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Evil" })).not.toBeInTheDocument();
+  });
+
+  it("explains an empty list", async () => {
+    storePocketSession();
+    installFetch({ "GET /api/items": () => json({ items: [], total: 0 }) });
+    render(<App />);
+
+    expect(await screen.findByText(/no synced pages yet/i)).toBeInTheDocument();
+  });
+
+  it("pages with limit and offset", async () => {
+    storePocketSession();
+    const requested: string[] = [];
+    installFetch({
+      "GET /api/items": (url) => {
+        requested.push(url);
+        const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+        return json({
+          items: [makeItem({ id: `i${offset}`, title: `Item at ${offset}` })],
+          total: 45,
+        });
+      },
+    });
+    render(<App />);
+
+    expect(await screen.findByText("Item at 0")).toBeInTheDocument();
+    expect(screen.getByText(`1–1 of 45`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(`Item at ${PAGE_SIZE}`)).toBeInTheDocument();
+    expect(requested).toEqual([
+      `/api/items?limit=${PAGE_SIZE}&offset=0`,
+      `/api/items?limit=${PAGE_SIZE}&offset=${PAGE_SIZE}`,
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByText("Item at 0")).toBeInTheDocument();
+  });
+
+  it("disables Next on the last page", async () => {
+    storePocketSession();
+    installFetch({ "GET /api/items": () => json({ items: [makeItem()], total: 1 }) });
+    render(<App />);
+
+    await screen.findByText("Pasta");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+
+  it("shows an error with a retry button when loading fails", async () => {
+    storePocketSession();
+    let calls = 0;
+    installFetch({
+      "GET /api/items": () => {
+        calls += 1;
+        return calls === 1
+          ? json({ detail: "Database is busy" }, 503)
+          : json({ items: [makeItem()], total: 1 });
+      },
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Database is busy");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Pasta")).toBeInTheDocument();
+  });
+});
+
+describe("logout and expired tokens", () => {
+  it("logs out: forgets the token, tells the server, shows the login", async () => {
+    storePocketSession();
+    const fetchMock = installFetch({
+      ...baseRoutes(),
+      "GET /api/items": () => json({ items: [makeItem()], total: 1 }),
+      "POST /api/auth/logout": () => new Response(null, { status: 204 }),
+    });
+    render(<App />);
+    await screen.findByText("Pasta");
+
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url]) => url === "/api/auth/logout");
+      expect(headerOf(call?.[1], "Authorization")).toBe("Bearer pkt_stored");
+    });
+  });
+
+  it("goes back to the login when the stored token is past its expiry", async () => {
+    storePocketSession("2000-01-01T00:00:00Z");
+    const fetchMock = installFetch(baseRoutes());
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired/i);
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
+    // The expired token was never sent.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/items"))).toBe(false);
+  });
+
+  it("goes back to the login when the server refuses the token", async () => {
+    storePocketSession();
+    installFetch({
+      ...baseRoutes(),
+      "GET /api/items": () => json({ detail: "Not authenticated" }, 401),
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired/i);
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
+  });
+
+  it("ignores a corrupt stored session", async () => {
+    localStorage.setItem("pocket.session", "{not json");
+    installFetch(baseRoutes());
+    render(<App />);
+
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+  });
+});
+
+describe("login with Keycloak", () => {
+  /** Routes of a Keycloak server with a discovery document and a token endpoint. */
+  function keycloakRoutes() {
+    return {
+      ...baseRoutes({ issuer: ISSUER, clientId: "pocket" }),
+      [`GET ${ISSUER}/.well-known/openid-configuration`]: () =>
+        json({
+          issuer: ISSUER,
+          authorization_endpoint: `${ISSUER}/protocol/openid-connect/auth`,
+          token_endpoint: `${ISSUER}/protocol/openid-connect/token`,
+          revocation_endpoint: `${ISSUER}/protocol/openid-connect/revoke`,
+        }),
+    };
+  }
+
+  /** Click the button and return the URL the app navigated to. */
+  async function startLogin(navigate: Mock<(url: string) => void>) {
+    render(<App navigate={navigate} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Log in with Keycloak" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    return new URL(String(navigate.mock.calls[0]?.[0]));
+  }
+
+  it("starts the redirect with PKCE, offline_access and the app's own address", async () => {
+    installFetch(keycloakRoutes());
+    const navigate = vi.fn();
+
+    const url = await startLogin(navigate);
+
+    expect(url.origin + url.pathname).toBe(`${ISSUER}/protocol/openid-connect/auth`);
+    expect(url.searchParams.get("response_type")).toBe("code");
+    expect(url.searchParams.get("client_id")).toBe("pocket");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      window.location.origin + window.location.pathname,
+    );
+    expect(url.searchParams.get("scope")).toBe("openid offline_access");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("code_challenge")).toBeTruthy();
+    expect(url.searchParams.get("state")).toBeTruthy();
+    // The verifier waits in sessionStorage for the way back; the challenge
+    // (its hash) is the only part that went to Keycloak.
+    expect(sessionStorage.getItem("pocket.pendingLogin")).toContain("verifier");
+  });
+
+  it("shows an error when Keycloak cannot be reached", async () => {
+    installFetch({
+      ...baseRoutes({ issuer: ISSUER, clientId: "pocket" }),
+      [`GET ${ISSUER}/.well-known/openid-configuration`]: () => json({}, 500),
+    });
+    render(<App navigate={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Log in with Keycloak" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/HTTP 500/);
+  });
+
+  it("finishes the login when Keycloak redirects back with a code", async () => {
+    const tokenBodies: string[] = [];
+    const fetchMock = installFetch({
+      ...keycloakRoutes(),
+      [`POST ${ISSUER}/protocol/openid-connect/token`]: (_url, init) => {
+        tokenBodies.push(String(init?.body));
+        return json({ access_token: "kc-access", expires_in: 300, refresh_token: "kc-refresh" });
+      },
+      "GET /api/items": () => json({ items: [makeItem({ title: "From Keycloak" })], total: 1 }),
+    });
+    // Step 1: leave for Keycloak (remember `state` from the URL we navigate to).
+    const navigate = vi.fn();
+    const url = await startLogin(navigate);
+    const state = url.searchParams.get("state");
+    // Step 2: Keycloak sends the browser back; the app starts fresh.
+    document.body.innerHTML = "";
+    window.history.replaceState(null, "", `/?code=the-code&state=${state}&session_state=x`);
+    render(<App />);
+
+    expect(await screen.findByText("From Keycloak")).toBeInTheDocument();
+    // The code was exchanged together with the PKCE verifier.
+    expect(tokenBodies).toHaveLength(1);
+    const form = new URLSearchParams(tokenBodies[0]);
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("code")).toBe("the-code");
+    expect(form.get("code_verifier")).toBeTruthy();
+    // The list request used the access token; the code is gone from the address bar.
+    const itemsCall = fetchMock.mock.calls.find(([u]) => String(u).startsWith("/api/items"));
+    expect(headerOf(itemsCall?.[1], "Authorization")).toBe("Bearer kc-access");
+    expect(window.location.search).toBe("");
+    expect(localStorage.getItem("pocket.session")).toContain("kc-refresh");
+    expect(sessionStorage.getItem("pocket.pendingLogin")).toBeNull();
+  });
+
+  it("rejects a callback whose state does not match", async () => {
+    installFetch(keycloakRoutes());
+    await startLogin(vi.fn());
+    document.body.innerHTML = "";
+    window.history.replaceState(null, "", "/?code=the-code&state=forged");
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/does not belong/i);
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
+  });
+
+  it("shows Keycloak's error when the user cancels there", async () => {
+    installFetch(keycloakRoutes());
+    const url = await startLogin(vi.fn());
+    const state = url.searchParams.get("state");
+    document.body.innerHTML = "";
+    window.history.replaceState(
+      null,
+      "",
+      `/?error=access_denied&error_description=Denied&state=${state}`,
+    );
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Keycloak refused the login: Denied/,
+    );
   });
 });
