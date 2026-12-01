@@ -36,8 +36,13 @@ body {
   padding: 48px 0 32px;
 }
 
-.hero {
-  margin-bottom: 32px;
+.topbar {
+  display: flex;
+  flex-wrap: wrap; /* the logout button drops below the title on a phone */
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
 }
 
 .eyebrow {
@@ -55,18 +60,11 @@ h1 {
   line-height: 1.1;
 }
 
-.lead {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
 main {
   display: grid;
   gap: 16px;
-  /* Two columns as soon as there is room for them. */
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  /* One column: login form, status card and the list all stack. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .card {
@@ -137,4 +135,78 @@ footer {
   margin-top: 32px;
   padding-top: 16px;
   border-top: 1px solid var(--surface-soft);
+}
+
+/* Login form: labels above full-width fields, big enough for thumbs. */
+.login {
+  max-width: 420px;
+}
+
+label {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-soft);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit; /* 16px+ also stops iOS from zooming into the field */
+  font-size: 16px;
+}
+
+button.secondary {
+  border: 1px solid var(--accent);
+  background: transparent;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The list of synced pages. */
+.items {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  overflow-wrap: anywhere; /* long titles and URLs must not widen the page */
+}
+
+.item a {
+  color: var(--text);
+}
+
+.item p {
+  margin: 0 0 8px;
+}
+
+.item .chips {
+  margin: 0;
+}
+
+.chips li.tag {
+  border-color: var(--surface-soft);
+  color: var(--muted);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }

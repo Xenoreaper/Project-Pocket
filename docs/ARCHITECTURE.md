@@ -22,7 +22,7 @@ flowchart LR
         Store[("browser.storage.local<br/>versioned JSON pocket<br/>(built: M1)")]
     end
 
-    Web["Web app<br/>React + Vite PWA<br/>(built: health page)"]
+    Web["Web app<br/>React + Vite PWA<br/>(built: login + synced list)"]
 
     subgraph Server["Self-hosted server (Docker Compose)"]
         API["FastAPI backend<br/>(built: /api/health)"]
@@ -38,8 +38,8 @@ flowchart LR
     Capture -->|"metadata + bounded snapshot"| Ext
     Ext -->|"upsert by normalised URL"| Store
     Ext -.->|"sync (planned)"| API
-    Web -->|"GET /api/health (built)"| API
-    Web -.->|"browse / export (planned)"| API
+    Web -->|"login, GET /api/items (built)"| API
+    Web -.->|"filter / export (planned)"| API
     API --> DB
     API -.-> Extract
     Extract -.->|"fallback only"| LLM
@@ -148,6 +148,14 @@ sequenceDiagram
 The connection lives under `pocket:v1:connection` in `browser.storage.local`. Passwords are never
 stored. Keycloak access tokens are renewed with the refresh token shortly before they expire; if
 Keycloak refuses the refresh, the connection is removed and the user logs in again.
+
+### Web app login (M2, built)
+
+The web app logs in like the extension, with these differences: Keycloak uses a full-page redirect
+(authorization code + PKCE; the verifier waits in `sessionStorage`, the redirect address is the
+app's own origin and path) instead of `launchWebAuthFlow`, and the session lives in `localStorage`.
+Files in `apps/web/src`: `oidc.ts` (Keycloak), `pocketApi.ts` (API calls), `session.ts` (storage,
+token renewal), `LoginView.tsx`, `ItemList.tsx`, `App.tsx` (switches views with React state).
 
 ### Sync (M2, built)
 
