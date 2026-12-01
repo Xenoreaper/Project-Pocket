@@ -25,6 +25,7 @@ import {
   createCustomCategoryId,
   isCategoryDefinition,
   isCategoryId,
+  isCustomCategoryId,
   isPageSnapshot,
   isSavedPage,
   type CategoryDefinition,
@@ -540,4 +541,123 @@ export async function addCategory(label: string): Promise<CategoryDefinition> {
     throw new StorageError("Could not save the category to local storage.", { cause: error });
   }
   return definition;
+}
+
+/**
+ * Load the stored definition of one custom category.
+ *
+ * Both management functions must refuse to touch the built-in categories
+ * (they are part of the code, not storage) and fail clearly when the record
+ * has already disappeared, e.g. because another popup instance deleted it.
+ *
+ * @param id category the user wants to manage
+ * @returns the stored definition
+ * @throws StorageError for built-in or unknown categories
+ */
+async function getStoredCustomCategory(id: CategoryId): Promise<CategoryDefinition> {
+  // A built-in never has the `custom:` prefix, so this one check covers both
+  // "is a custom ID" and "is not a built-in".
+  if (!isCustomCategoryId(id)) {
+    throw new StorageError("Built-in categories cannot be renamed or deleted.");
+  }
+
+  const key = categoryKey(id);
+  const stored = await browser.storage.local.get(key);
+  const value = stored[key];
+  // The `id` check catches a record stored under the wrong key.
+  if (!isCategoryDefinition(value) || value.id !== id) {
+    throw new StorageError("This category no longer exists.");
+  }
+  return value;
+}
+
+/**
+ * Rename a custom category without touching the pages in it.
+ *
+ * Pages store only the category *id* (`custom:<uuid>`), so we rewrite the
+ * definition record under the same key: every page stays valid and the label
+ * changes everywhere at once. Writing the same key also fires a storage
+ * event, which rebuilds the context menu — no message passing needed.
+ *
+ * Label rules are the same as for `addCategory`: trimmed, 1–40 characters,
+ * unique case-insensitively among all categories. Renaming to the same name
+ * with different capitalisation is allowed, therefore the category's own
+ * current label is excluded from the duplicate check.
+ *
+ * @param id the custom category to rename
+ * @param label the new user-entered name
+ * @returns the updated definition
+ * @throws StorageError for built-in/unknown categories, invalid or duplicate labels
+ */
+export async function renameCategory(id: CategoryId, label: string): Promise<CategoryDefinition> {
+  const existing = await getStoredCustomCategory(id);
+  const normalizedLabel = normalizeCategoryLabel(label);
+
+  const categories = await getCategories();
+  const duplicate = categories.find(
+    // Skip the category itself so "Weekend cooking" → "Weekend Cooking" works.
+    (category) =>
+      category.id !== id && category.label.toLowerCase() === normalizedLabel.toLowerCase(),
+  );
+  if (duplicate) {
+    throw new StorageError(`A category named "${normalizedLabel}" already exists.`);
+  }
+
+  const updated: CategoryDefinition = { ...existing, label: normalizedLabel };
+  try {
+    await browser.storage.local.set({ [categoryKey(id)]: updated });
+  } catch (error) {
+    throw new StorageError("Could not save the category to local storage.", { cause: error });
+  }
+  return updated;
+}
+
+/**
+ * Delete a custom category and move its pages to another category.
+ *
+ * The pages are moved *first*, through the normal `updatePage` path, so each
+ * moved page gets a fresh `updatedAt` and a synced page becomes `pending`
+ * (see `afterEdit`) — the next sync uploads the recategorised version. If a
+ * page write fails, we stop before removing the definition, leaving the
+ * category and the remaining pages intact.
+ *
+ * A page saved into the category *while the deletion runs* can keep the old
+ * category ID: the list of pages was already read, so the newcomer is not
+ * moved. The popup then shows it with the raw ID as its label (PageCard's
+ * fallback) and the user can move it by hand — acceptable for this tiny race.
+ *
+ * @param id the custom category to delete
+ * @param moveTo category that receives the pages; defaults to `other`
+ * @throws StorageError for built-in/unknown categories or an unknown target
+ */
+export async function deleteCategory(id: CategoryId, moveTo: CategoryId = "other"): Promise<void> {
+  // Fails for built-ins and for categories that are already gone.
+  await getStoredCustomCategory(id);
+
+  // The target must be a category the user actually has, otherwise we would
+  // trade one missing definition for another.
+  const categories = await getCategories();
+  if (!categories.some((category) => category.id === moveTo)) {
+    throw new StorageError(`Unknown category: ${String(moveTo)}`);
+  }
+  if (moveTo === id) {
+    // Moving to the deleted category would orphan the pages immediately.
+    throw new StorageError("Pages cannot stay in the category that is being deleted.");
+  }
+
+  for (const page of await getPages()) {
+    if (page.category === id) {
+      // A page that disappeared between the read and this write is skipped;
+      // it cannot stay in the deleted category anyway.
+      await updatePage(page.id, { category: moveTo });
+    }
+  }
+
+  try {
+    // Removing the definition key fires the storage event that rebuilds the
+    // context menu without the deleted category.
+    await browser.storage.local.remove(categoryKey(id));
+  } catch (error) {
+    throw new StorageError("Could not delete the category from local storage.", { cause: error });
+  }
 }

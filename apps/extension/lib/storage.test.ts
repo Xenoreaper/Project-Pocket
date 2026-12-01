@@ -14,6 +14,7 @@ import {
   PAGE_KEY_PREFIX,
   StorageError,
   addCategory,
+  deleteCategory,
   deletePage,
   getCategories,
   getPage,
@@ -21,6 +22,7 @@ import {
   needsSync,
   normalizeTags,
   normalizeUrl,
+  renameCategory,
   resetSyncStates,
   savePage,
   setSyncState,
@@ -307,6 +309,186 @@ describe("categories", () => {
       "lyrics",
       "other",
     ]);
+  });
+});
+
+describe("renameCategory", () => {
+  it("changes the label but keeps the ID, so pages stay valid", async () => {
+    const category = await addCategory("Weekend cooking");
+    // A page in this category must keep working after the rename.
+    const { page } = await savePage(makeInput({ category: category.id }));
+    vi.setSystemTime(new Date("2026-10-22T11:00:00.000Z"));
+
+    const renamed = await renameCategory(category.id, "  Sunday   baking ");
+
+    expect(renamed).toEqual({ id: category.id, label: "Sunday baking" });
+    // Same key in storage, new label — the context menu rebuilds from it.
+    const stored = await fakeBrowser.storage.local.get(`${CATEGORY_KEY_PREFIX}${category.id}`);
+    expect(stored[`${CATEGORY_KEY_PREFIX}${category.id}`]).toEqual(renamed);
+    expect((await getCategories()).find((entry) => entry.id === category.id)?.label).toBe(
+      "Sunday baking",
+    );
+    // The page was not rewritten: same ID, same timestamps, still valid.
+    expect((await getPage(page.id))?.category).toBe(category.id);
+    expect((await getPage(page.id))?.updatedAt).toBe("2026-10-22T10:00:00.000Z");
+  });
+
+  it("allows renaming to the same name with different capitalisation", async () => {
+    const category = await addCategory("Weekend cooking");
+
+    await expect(renameCategory(category.id, "WEEKEND cooking")).resolves.toEqual({
+      id: category.id,
+      label: "WEEKEND cooking",
+    });
+  });
+
+  it("rejects duplicates among the other categories, case-insensitively", async () => {
+    const first = await addCategory("Weekend cooking");
+    const second = await addCategory("Baking");
+
+    await expect(renameCategory(second.id, "weekend COOKING")).rejects.toThrow(/already exists/i);
+    // A built-in label is a duplicate, too.
+    await expect(renameCategory(second.id, "Recipes")).rejects.toThrow(/already exists/i);
+    await expect(renameCategory(first.id, "Baking")).rejects.toThrow(/already exists/i);
+  });
+
+  it("rejects built-in categories", async () => {
+    await expect(renameCategory("recipes", "Meals")).rejects.toThrow(/built-in/i);
+  });
+
+  it("rejects unknown and invalid IDs", async () => {
+    await expect(renameCategory("custom:does-not-exist", "Meals")).rejects.toThrow(
+      /no longer exists/i,
+    );
+    await expect(renameCategory("music" as never, "Meals")).rejects.toThrow(/built-in/i);
+  });
+
+  it("rejects empty and overly long labels", async () => {
+    const category = await addCategory("Weekend cooking");
+
+    await expect(renameCategory(category.id, "   ")).rejects.toThrow(/needs a name/i);
+    await expect(renameCategory(category.id, "x".repeat(41))).rejects.toThrow(/at most 40/i);
+  });
+});
+
+describe("deleteCategory", () => {
+  it("removes the definition and moves its pages through the update path", async () => {
+    const category = await addCategory("Weekend cooking");
+    const first = (await savePage(makeInput({ category: category.id }))).page;
+    const second = (
+      await savePage(makeInput({ url: "https://example.com/other", category: category.id }))
+    ).page;
+    // A page in another category must not be touched. It sits in `lyrics`,
+    // which differs from the move target, so an accidental move would change
+    // its category and this assertion would fail.
+    const keeper = (
+      await savePage(makeInput({ url: "https://example.com/keep", category: "lyrics" }))
+    ).page;
+    // A synced page must become `pending` after the move, like any edit.
+    await setSyncState(
+      first.id,
+      { status: "synced", serverId: "s1", syncedAt: "x" },
+      first.updatedAt,
+    );
+    vi.setSystemTime(new Date("2026-10-22T11:00:00.000Z"));
+
+    await deleteCategory(category.id, "recipes");
+
+    // The definition is gone from storage.
+    expect(await fakeBrowser.storage.local.get(`${CATEGORY_KEY_PREFIX}${category.id}`)).toEqual({});
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(false);
+
+    const movedFirst = await getPage(first.id);
+    const movedSecond = await getPage(second.id);
+    // Both pages moved and got a fresh `updatedAt` (the sync upload watches it).
+    expect(movedFirst?.category).toBe("recipes");
+    expect(movedSecond?.category).toBe("recipes");
+    expect(movedFirst?.updatedAt).toBe("2026-10-22T11:00:00.000Z");
+    // The synced page is now waiting to be uploaded again.
+    expect(movedFirst?.sync).toEqual({ status: "pending" });
+    // The never-synced page keeps its `local` state after the move.
+    expect(movedSecond?.sync).toEqual({ status: "local" });
+    // The unrelated page was left alone: still in `lyrics`, same timestamps.
+    expect((await getPage(keeper.id))?.category).toBe("lyrics");
+    expect((await getPage(keeper.id))?.updatedAt).toBe("2026-10-22T10:00:00.000Z");
+  });
+
+  it("keeps the category and already moved pages when a write fails partway", async () => {
+    const category = await addCategory("Weekend cooking");
+    // Two pages, saved at different times so the processing order inside
+    // `deleteCategory` is deterministic (`getPages` is newest first): the
+    // 11:00 page is moved before the 10:00 page.
+    const older = (
+      await savePage(makeInput({ category: category.id, url: "https://example.com/older" }))
+    ).page;
+    vi.setSystemTime(new Date("2026-10-22T11:00:00.000Z"));
+    const newer = (
+      await savePage(makeInput({ category: category.id, url: "https://example.com/newer" }))
+    ).page;
+
+    // Fail only the *second* page write (the first move succeeded, the second
+    // throws) to prove that the deletion stops without removing the
+    // definition. We wrap the real `set` so the first write is a real one.
+    const realSet = fakeBrowser.storage.local.set.bind(fakeBrowser.storage.local);
+    let writeCount = 0;
+    const setSpy = vi
+      .spyOn(fakeBrowser.storage.local, "set")
+      .mockImplementation((...args: Parameters<typeof realSet>) => {
+        writeCount += 1;
+        return writeCount === 2 ? Promise.reject(new Error("write failed")) : realSet(...args);
+      });
+
+    const operation = deleteCategory(category.id, "recipes");
+    // The raw browser error is translated like every other write failure.
+    await expect(operation).rejects.toBeInstanceOf(StorageError);
+    await expect(operation).rejects.toThrow(/could not save the page/i);
+
+    setSpy.mockRestore();
+
+    // The definition survived, so a retry can finish the deletion…
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(true);
+    // …the newer page was already moved…
+    expect((await getPage(newer.id))?.category).toBe("recipes");
+    // …and the older page is still in the category, waiting for the retry.
+    expect((await getPage(older.id))?.category).toBe(category.id);
+
+    // Retrying with a working storage completes the deletion.
+    await deleteCategory(category.id, "recipes");
+    expect((await getPage(older.id))?.category).toBe("recipes");
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(false);
+  });
+
+  it("defaults the target category to `other`", async () => {
+    const category = await addCategory("Weekend cooking");
+    const { page } = await savePage(makeInput({ category: category.id }));
+
+    await deleteCategory(category.id);
+
+    expect((await getPage(page.id))?.category).toBe("other");
+  });
+
+  it("rejects built-in categories", async () => {
+    await expect(deleteCategory("recipes")).rejects.toThrow(/built-in/i);
+  });
+
+  it("rejects unknown categories and unknown targets", async () => {
+    await expect(deleteCategory("custom:does-not-exist")).rejects.toThrow(/no longer exists/i);
+
+    const category = await addCategory("Weekend cooking");
+    await expect(deleteCategory(category.id, "music" as never)).rejects.toThrow(
+      /unknown category/i,
+    );
+    // The failed delete must not have removed the definition.
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(true);
+  });
+
+  it("refuses the deleted category itself as the move target", async () => {
+    const category = await addCategory("Weekend cooking");
+
+    await expect(deleteCategory(category.id, category.id)).rejects.toThrow(
+      /cannot stay in the category/i,
+    );
+    expect((await getCategories()).some((entry) => entry.id === category.id)).toBe(true);
   });
 });
 
