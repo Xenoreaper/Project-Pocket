@@ -48,3 +48,6 @@ graphify-out/
 !.vscode/extensions.json
 # Fingerprint of the last green run of .claude/hooks/check-before-stop.sh.
 .claude/.last-green-check
+
+# Git worktrees created for parallel agents (AGENTS.md §7a).
+.claude/worktrees/
