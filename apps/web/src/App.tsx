@@ -21,6 +21,7 @@ interface AppProps {
   navigate?: (url: string) => void;
 }
 
+/** Root component: chooses between the login screen and the list, and owns the session. */
 export default function App({ navigate }: AppProps) {
   // The lazy initializer runs once and reads a login from an earlier visit.
   const [session, setSession] = useState<Session | null>(() => loadSession());
@@ -75,6 +76,9 @@ export default function App({ navigate }: AppProps) {
   /** Back to the login, with an explanation (token expired or refused). */
   const expire = useCallback(
     (message: string) => {
+      // Also end the session on the server (best effort), so an offline token
+      // that was refused for another reason does not stay valid for 30 days.
+      if (sessionRef.current) void endSession(sessionRef.current);
       updateSession(null);
       setNotice(message);
     },

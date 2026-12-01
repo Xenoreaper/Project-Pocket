@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFetch, json } from "./test-helpers";
+import { OidcError } from "./oidc";
 import { AuthExpiredError } from "./pocketApi";
 import { endSession, getValidToken, REFRESH_MARGIN_MS, type Session } from "./session";
 
@@ -66,6 +67,22 @@ describe("getValidToken", () => {
     await expect(getValidToken(keycloakSession(NOW - 1), () => NOW)).rejects.toBeInstanceOf(
       AuthExpiredError,
     );
+  });
+
+  it("keeps the session when Keycloak is merely unreachable", async () => {
+    installFetch({
+      [`POST ${TOKEN_URL}`]: () => {
+        throw new TypeError("offline");
+      },
+    });
+
+    const error = await getValidToken(keycloakSession(NOW - 1), () => NOW).catch(
+      (caught: unknown) => caught,
+    );
+
+    // Not AuthExpiredError: the caller keeps the stored login and offers Retry.
+    expect(error).toBeInstanceOf(OidcError);
+    expect(error).not.toBeInstanceOf(AuthExpiredError);
   });
 
   it("rejects an expired Pocket token without calling the server", async () => {

@@ -251,6 +251,30 @@ describe("logout and expired tokens", () => {
     expect(localStorage.getItem("pocket.session")).toBeNull();
   });
 
+  it("keeps the login and offers Retry when Keycloak is unreachable for the renewal", async () => {
+    // An access token that has already expired, so the app must renew it first.
+    localStorage.setItem(
+      "pocket.session",
+      JSON.stringify({
+        kind: "keycloak",
+        clientId: "pocket",
+        tokenEndpoint: `${ISSUER}/token`,
+        revocationEndpoint: null,
+        tokens: { accessToken: "old", accessExpiresAt: 1, refreshToken: "kc-refresh" },
+      }),
+    );
+    installFetch({
+      [`POST ${ISSUER}/token`]: () => {
+        throw new TypeError("offline");
+      },
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be reached/i);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toContain("kc-refresh");
+  });
+
   it("ignores a corrupt stored session", async () => {
     localStorage.setItem("pocket.session", "{not json");
     installFetch(baseRoutes());

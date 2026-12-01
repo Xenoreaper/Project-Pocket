@@ -103,6 +103,7 @@ export function saveSession(session: Session | null): void {
  *   must store the session when it changed
  * @throws AuthExpiredError if a Pocket token has expired or Keycloak refuses
  *   the refresh token
+ * @throws OidcError if Keycloak cannot be reached (the session stays valid)
  */
 export async function getValidToken(
   session: Session,
@@ -121,9 +122,10 @@ export async function getValidToken(
     const tokens = await refreshKeycloakTokens(session, session.tokens.refreshToken, now);
     return { token: tokens.accessToken, session: { ...session, tokens } };
   } catch (error) {
-    // The refresh token was refused or Keycloak is unreachable. Telling the
-    // two apart is not worth more code: logging in again fixes both.
-    if (error instanceof OidcError) throw new AuthExpiredError();
+    // Keycloak refused the refresh token: the login is over. But if Keycloak
+    // was merely unreachable (offline, restarting) the stored login is still
+    // good, so that error goes on to the list's error state with a Retry button.
+    if (error instanceof OidcError && !error.unreachable) throw new AuthExpiredError();
     throw error;
   }
 }

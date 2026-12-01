@@ -48,11 +48,19 @@ interface PendingLogin {
 /** sessionStorage key of the pending login (cleared when the tab closes). */
 const PENDING_KEY = "pocket.pendingLogin";
 
-/** A Keycloak step failed. `message` is meant for the user. */
+/**
+ * A Keycloak step failed. `message` is meant for the user.
+ *
+ * `unreachable` separates "Keycloak could not be asked" (try again later, the
+ * login may still be fine) from "Keycloak said no" (log in again).
+ */
 export class OidcError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
+  readonly unreachable: boolean;
+
+  constructor(message: string, options?: ErrorOptions & { unreachable?: boolean }) {
     super(message, options);
     this.name = "OidcError";
+    this.unreachable = options?.unreachable ?? false;
   }
 }
 
@@ -100,22 +108,36 @@ export async function discoverEndpoints(issuer: string): Promise<KeycloakEndpoin
     body = await response.json();
   } catch (error) {
     if (error instanceof OidcError) throw error;
-    throw new OidcError("Keycloak could not be reached.", { cause: error });
+    throw new OidcError("Keycloak could not be reached.", { cause: error, unreachable: true });
   }
   if (
     !isRecord(body) ||
     body.issuer !== issuer ||
-    typeof body.authorization_endpoint !== "string" ||
-    typeof body.token_endpoint !== "string"
+    !isHttpUrl(body.authorization_endpoint) ||
+    !isHttpUrl(body.token_endpoint) ||
+    (body.revocation_endpoint !== undefined && !isHttpUrl(body.revocation_endpoint))
   ) {
     throw new OidcError("Keycloak's configuration does not match the server's settings.");
   }
   return {
     authorizationEndpoint: body.authorization_endpoint,
     tokenEndpoint: body.token_endpoint,
-    revocationEndpoint:
-      typeof body.revocation_endpoint === "string" ? body.revocation_endpoint : null,
+    revocationEndpoint: isHttpUrl(body.revocation_endpoint) ? body.revocation_endpoint : null,
   };
+}
+
+/**
+ * Is this an http(s) address? The endpoints come from a network answer and
+ * later serve as redirect target, so a `javascript:` URL must never pass.
+ */
+function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -273,7 +295,7 @@ async function requestTokens(
       body: new URLSearchParams(form).toString(),
     });
   } catch (error) {
-    throw new OidcError("Keycloak could not be reached.", { cause: error });
+    throw new OidcError("Keycloak could not be reached.", { cause: error, unreachable: true });
   }
   if (!response.ok) {
     // 403 "Invalid origin" means this app's address is missing from the
@@ -284,7 +306,12 @@ async function requestTokens(
         : "Keycloak did not issue a token. Please log in again.",
     );
   }
-  const body: unknown = await response.json();
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new OidcError("Keycloak sent an unexpected answer.");
+  }
   if (
     !isRecord(body) ||
     typeof body.access_token !== "string" ||
