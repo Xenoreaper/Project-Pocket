@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage --coverage.thresholds.lines=90 --coverage.thresholds.functions=85"
   },
   "dependencies": {
     "@project-pocket/shared": "workspace:*",

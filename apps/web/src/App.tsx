@@ -1,95 +1,131 @@
 /**
- * Start page of the Pocket web app.
+ * Root component of the Pocket web app.
  *
- * Reads the backend health endpoint once and shows the result. This proves
- * the web app → backend connection works; real page lists follow later.
+ * It decides which view to show, with plain React state (no router library):
+ * - a Keycloak callback in the URL (`?code=...&state=...`) is finished first;
+ * - without a session the login screen is shown;
+ * - with a session the list of synced pages is shown, plus a logout button.
+ *
+ * The session is kept in React state and mirrored to localStorage
+ * (see `session.ts` for why).
  */
-import { CATEGORIES, CATEGORY_LABELS } from "@project-pocket/shared";
-import { useEffect, useState } from "react";
-import { fetchHealth, type HealthResponse } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import BackendStatus from "./BackendStatus";
+import ItemList from "./ItemList";
+import LoginView from "./LoginView";
+import { completeKeycloakLogin, isLoginCallback } from "./oidc";
+import { endSession, getValidToken, loadSession, saveSession, type Session } from "./session";
 
-/** UI state: while loading / after success / after a failure. */
-type HealthState =
-  | { status: "loading" }
-  | { status: "ok"; data: HealthResponse }
-  | { status: "error"; message: string };
+interface AppProps {
+  /** Goes to a URL (Keycloak login); tests replace it. */
+  navigate?: (url: string) => void;
+}
 
-export default function App() {
-  const [health, setHealth] = useState<HealthState>({ status: "loading" });
-  // Incrementing this value re-runs the effect, i.e. the Retry button.
-  const [attempt, setAttempt] = useState(0);
+/** Root component: chooses between the login screen and the list, and owns the session. */
+export default function App({ navigate }: AppProps) {
+  // The lazy initializer runs once and reads a login from an earlier visit.
+  const [session, setSession] = useState<Session | null>(() => loadSession());
+  const [notice, setNotice] = useState<string | null>(null);
+  // True while we finish a Keycloak login after the redirect back.
+  const [finishing, setFinishing] = useState(() => isLoginCallback(window.location.search));
+  // The latest session for async code: a closure would see an outdated one
+  // after a token refresh. Kept in sync by `updateSession`, the only place
+  // that changes the session.
+  const sessionRef = useRef(session);
+  // React StrictMode runs effects twice in development. The code in the URL
+  // is single-use, so the callback must be handled only once.
+  const callbackHandled = useRef(false);
 
+  /** Replace the session in state and storage (null = logged out). */
+  const updateSession = useCallback((next: Session | null) => {
+    sessionRef.current = next;
+    saveSession(next);
+    setSession(next);
+  }, []);
+
+  // Finish a Keycloak login: exchange the code from the URL for tokens.
   useEffect(() => {
-    // Abort the request if the component unmounts (e.g. fast navigation) so
-    // we never call setState on a component that is no longer mounted.
-    const controller = new AbortController();
-
-    fetchHealth(controller.signal)
-      .then((data) => setHealth({ status: "ok", data }))
+    if (!isLoginCallback(window.location.search) || callbackHandled.current) return;
+    callbackHandled.current = true;
+    const search = window.location.search;
+    // Remove `?code=...` from the address bar so a reload cannot replay it.
+    window.history.replaceState(null, "", window.location.pathname);
+    completeKeycloakLogin(search)
+      .then((login) => {
+        updateSession({ kind: "keycloak", ...login });
+        setNotice(null);
+      })
       .catch((error: unknown) => {
-        // Aborts are expected on unmount and must not be shown as errors.
-        if (controller.signal.aborted) return;
-        setHealth({
-          status: "error",
-          message: error instanceof Error ? error.message : "Unknown error",
-        });
-      });
+        setNotice(error instanceof Error ? error.message : "The Keycloak login failed.");
+      })
+      .finally(() => setFinishing(false));
+  }, [updateSession]);
 
-    return () => controller.abort();
-  }, [attempt]);
+  /**
+   * Give the list a valid token. A Keycloak token is renewed here, shortly
+   * before it expires, and the renewed session is stored.
+   */
+  const getToken = useCallback(async (): Promise<string> => {
+    const current = sessionRef.current;
+    if (!current) throw new Error("Not logged in.");
+    const result = await getValidToken(current);
+    if (result.session !== current) updateSession(result.session);
+    return result.token;
+  }, [updateSession]);
 
-  /** Start a fresh request and show the loading state immediately. */
-  function retry() {
-    setHealth({ status: "loading" });
-    setAttempt((value) => value + 1);
+  /** Back to the login, with an explanation (token expired or refused). */
+  const expire = useCallback(
+    (message: string) => {
+      // Also end the session on the server (best effort), so an offline token
+      // that was refused for another reason does not stay valid for 30 days.
+      if (sessionRef.current) void endSession(sessionRef.current);
+      updateSession(null);
+      setNotice(message);
+    },
+    [updateSession],
+  );
+
+  /** Log out: forget the session at once, then tell the server in the background. */
+  function logout() {
+    const ending = sessionRef.current;
+    updateSession(null);
+    setNotice(null);
+    if (ending) void endSession(ending);
   }
 
   return (
     <div className="page">
-      <header className="hero">
-        <p className="eyebrow">Project Pocket</p>
-        <h1>Everything important, in one pocket.</h1>
-        <p className="lead">
-          This is the scaffold of the Pocket web app. Saving, syncing and extracting pages comes in
-          the next milestones.
-        </p>
+      <header className="topbar">
+        <div>
+          <p className="eyebrow">Project Pocket</p>
+          <h1>{session ? "Your pocket" : "Everything important, in one pocket."}</h1>
+        </div>
+        {session && (
+          <button type="button" className="secondary" onClick={logout}>
+            Log out
+          </button>
+        )}
       </header>
 
       <main>
-        <section className="card" aria-live="polite">
-          <h2>Backend connection</h2>
-          {health.status === "loading" && <p className="muted">Checking backend…</p>}
-
-          {health.status === "ok" && (
-            <p className="ok">
-              Backend is healthy — version <strong>{health.data.version}</strong>.
-            </p>
-          )}
-
-          {health.status === "error" && (
-            <>
-              <p className="error">Could not reach the backend: {health.message}</p>
-              <button type="button" onClick={retry}>
-                Retry
-              </button>
-            </>
-          )}
-        </section>
-
-        <section className="card">
-          <h2>Planned categories</h2>
-          <ul className="chips">
-            {CATEGORIES.map((category) => (
-              <li key={category}>{CATEGORY_LABELS[category]}</li>
-            ))}
-          </ul>
-          <p className="muted">Shared with the browser extension via @project-pocket/shared.</p>
-        </section>
+        {finishing && <p className="muted">Finishing the Keycloak login…</p>}
+        {!finishing && !session && (
+          <>
+            <LoginView
+              notice={notice}
+              navigate={navigate}
+              onLoggedIn={(next) => {
+                setNotice(null);
+                updateSession(next);
+              }}
+            />
+            <BackendStatus />
+          </>
+        )}
+        {!finishing && session && <ItemList getToken={getToken} onExpired={expire} />}
       </main>
 
-      <footer className="muted">
-        Scaffold · M0 · Chrome &amp; Firefox extension · FastAPI backend
-      </footer>
+      <footer className="muted">Pocket web app · FastAPI backend</footer>
     </div>
   );
 }

@@ -21,6 +21,9 @@
     "/api/items": [
       "get",
       "post"
+    ],
+    "/api/items/{item_id}/recipe": [
+      "get"
     ]
   },
   "schemas": {
@@ -89,6 +92,7 @@
         "category",
         "categoryLabel",
         "description",
+        "extractionStatus",
         "favicon",
         "id",
         "lang",
@@ -106,6 +110,7 @@
         "category",
         "categoryLabel",
         "description",
+        "extractionStatus",
         "favicon",
         "id",
         "lang",
@@ -149,6 +154,43 @@
       "required": [
         "clientId",
         "issuer"
+      ]
+    },
+    "Recipe": {
+      "properties": [
+        "cookTime",
+        "description",
+        "image",
+        "ingredients",
+        "name",
+        "prepTime",
+        "recipeYield",
+        "steps",
+        "totalTime"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "RecipeResponse": {
+      "properties": [
+        "error",
+        "recipe",
+        "status"
+      ],
+      "required": [
+        "error",
+        "recipe",
+        "status"
+      ]
+    },
+    "RecipeStep": {
+      "properties": [
+        "section",
+        "text"
+      ],
+      "required": [
+        "text"
       ]
     },
     "RegisterRequest": {

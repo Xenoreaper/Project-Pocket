@@ -1,0 +1,134 @@
+/**
+ * The login screen: a username/password form (local and LDAP accounts) and,
+ * when the server announces Keycloak, a "Log in with Keycloak" button.
+ *
+ * It does not store anything itself: on success it calls `onLoggedIn` and the
+ * parent (`App`) keeps the session.
+ */
+import type { AuthConfig } from "@project-pocket/shared/api";
+import { useEffect, useState, type FormEvent } from "react";
+import { startKeycloakLogin } from "./oidc";
+import { fetchAuthConfig, loginWithPassword } from "./pocketApi";
+import type { PocketSession } from "./session";
+
+interface LoginViewProps {
+  /** A message from the parent, e.g. "Your login has expired." */
+  notice: string | null;
+  /** Called after a successful password login. */
+  onLoggedIn: (session: PocketSession) => void;
+  /** Goes to a URL; tests replace it because jsdom cannot navigate. */
+  navigate?: (url: string) => void;
+}
+
+/** Login form plus the optional Keycloak button. */
+export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewProps) {
+  const [config, setConfig] = useState<AuthConfig | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Ask the server once which login options it offers. If this fails the
+  // password form still works; only the Keycloak button stays hidden.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAuthConfig()
+      .then((value) => {
+        if (!controller.signal.aborted) setConfig(value);
+      })
+      .catch(() => {
+        // Intentionally silent: the password form does not depend on it.
+      });
+    return () => controller.abort();
+  }, []);
+
+  /** Submit the password form. */
+  async function submit(event: FormEvent) {
+    // Without this the browser would reload the page with the form data.
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await loginWithPassword({ username, password });
+      onLoggedIn({
+        kind: "pocket",
+        token: response.token,
+        expiresAt: response.expiresAt,
+        displayName: response.user.displayName,
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Login failed.");
+      setBusy(false);
+    }
+  }
+
+  /** Leave for Keycloak's login page. The page comes back with `?code=...`. */
+  async function keycloak() {
+    if (!config?.oidc) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await startKeycloakLogin(config.oidc, navigate);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Keycloak login failed.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card login" aria-labelledby="login-title">
+      <h2 id="login-title">Log in</h2>
+      {notice && (
+        <p className="error" role="alert">
+          {notice}
+        </p>
+      )}
+      <form onSubmit={(event) => void submit(event)}>
+        <label>
+          Username
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            required
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={busy}>
+          Log in
+        </button>
+      </form>
+      {config?.oidc && (
+        <>
+          <p className="muted">or</p>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => void keycloak()}
+          >
+            Log in with Keycloak
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

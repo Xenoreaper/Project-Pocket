@@ -21,6 +21,9 @@ import {
   type ItemListResponse,
   type LoginResponse,
   type OidcConfig,
+  type Recipe,
+  type RecipeResponse,
+  type RecipeStep,
   type SyncItemPayload,
   type SyncedItem,
 } from "./api";
@@ -78,7 +81,21 @@ const syncedItemKeys: KeysOf<SyncedItem> = {
   savedAt: true,
   updatedAt: true,
   syncedAt: true,
+  extractionStatus: true,
 };
+const recipeStepKeys: KeysOf<RecipeStep> = { text: true, section: true };
+const recipeKeys: KeysOf<Recipe> = {
+  name: true,
+  description: true,
+  image: true,
+  ingredients: true,
+  steps: true,
+  recipeYield: true,
+  prepTime: true,
+  cookTime: true,
+  totalTime: true,
+};
+const recipeResponseKeys: KeysOf<RecipeResponse> = { status: true, recipe: true, error: true };
 
 /** Each TypeScript type with the backend schema it must mirror. */
 const PAIRS: [typeName: string, keys: Record<string, true>, backendSchema: string][] = [
@@ -92,6 +109,9 @@ const PAIRS: [typeName: string, keys: Record<string, true>, backendSchema: strin
   ["PageSnapshot", snapshotKeys, "SnapshotPayload"],
   ["SyncedItem", syncedItemKeys, "ItemResponse"],
   ["ItemListResponse", itemListKeys, "ItemListResponse"],
+  ["RecipeStep", recipeStepKeys, "RecipeStep"],
+  ["Recipe", recipeKeys, "Recipe"],
+  ["RecipeResponse", recipeResponseKeys, "RecipeResponse"],
 ];
 
 /** The contract's schemas, typed loosely so a name can be looked up by string. */

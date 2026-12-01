@@ -32,10 +32,11 @@ trap cleanup EXIT
 
 # Run the tests with one pytest marker inside the tools container. That
 # container joins the project's network, so the tests reach the services by
-# name (http://backend:8000). `-o addopts=` drops the quiet flag for readable output.
+# name (http://backend:8000). `--frozen` fails on an outdated uv.lock instead of
+# resolving again; `-o addopts=` drops the quiet flag for readable output.
 run_tests() {
   compose --profile tools run --rm -T tools \
-    sh -c "cd backend && uv run pytest tests_integration -m $1 -o addopts= -v"
+    sh -c "cd backend && uv run --frozen pytest tests_integration -m $1 -o addopts= -v"
 }
 
 # Host ports away from the defaults, so nothing collides with a running stack.

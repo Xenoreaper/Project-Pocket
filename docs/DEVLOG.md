@@ -10,17 +10,52 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 (accounts and sync). Backend done; extension connects (task 6) and syncs
-  (tasks 7+8, built).
-- **Works:** saving pages locally (Chromium + Firefox); backend with local, Keycloak and LDAP login;
-  deployment on the home server; extension login (Keycloak in Chromium, password in Firefox,
-  against the home server); sync with "Sync now" (unit-tested).
-- **Next:** manual sync test against the home server, then task 9 (web app login and list).
-- **Open checks:** the sync in a real browser; the Keycloak login in Firefox (deferred).
-- **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); do not trust logins or test
-  results from it until the cause is found. The home server is not affected.
+- **Milestone:** M2 (accounts and sync). Backend, extension login and sync done and tested; agent
+  harness in place.
+- **Works:** saving pages (Chromium + Firefox); backend with local, Keycloak and LDAP login;
+  deployment on the home server; extension login and sync against it; hooks, reviewer and commands
+  for the agent (`docs/HARNESS.md`).
+- **Next:** the team reviews and merges the harness pull request (issue #1); then the remaining
+  issues and the next features, several agents in parallel.
+- **Open checks:** the new CI jobs (coverage limits, integration test) on GitHub; the Keycloak login
+  in Firefox (deferred).
+- **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-01: agent harness (hooks, reviewer, commands, CI) and issues as the plan
+
+- Goal: the task loop and quality rules of `AGENTS.md` should be enforced, not only written down
+  (grading criterion "Harness Engineering"). Decision and trade-offs: ADR 0003.
+- Hooks in `.claude/settings.json`: every edited file is formatted at once (about 1 s); before the
+  agent may finish, Prettier, ESLint, `tsc`, Vitest, Ruff and pytest run for the changed areas, and
+  red checks send it back once. The check covers everything the branch changed against `main`, so
+  it also works after the agent committed.
+- Reviewer subagent (read-only, Sonnet) and the commands `/task`, `/review`, `/devlog`. The
+  reviewer's first run, on the harness itself, found real problems that were then fixed: a
+  misleading formatter error while Docker is down, unsafe quoting of file paths, an over-stated loop
+  guard, invisible warnings, GNU-only shell commands, quoted paths with spaces. Its second run found
+  that the check hook and the reviewer only looked at uncommitted work (useless once agents commit)
+  and that the deny rules were easy to get around (`git push hse x --force`, `git push -u hse
+main`, …). Fixed with the branch base and a guard hook.
+- Decided with the team (chat, 2026-12-01): **humans approve and merge, agents do the rest.**
+  Agents create branches, commit, push branches to the course repository and open pull requests;
+  they never approve, merge, push to `main`, force-push or rewrite pushed history. This replaces
+  the original rule that agents never commit or push (`AGENTS.md` §3 rule 1, §7a). Enforced by the
+  guard hook `.claude/hooks/guard-git.sh` (PreToolUse, reads the whole command) and deny rules; the
+  guard is strict on purpose and also blocks commands that merely mention such a push.
+- `make harness-test`: 30 cases (format hook, check hook, guard hook).
+- The check hook caught two original prompts that were copied without formatting; they are now
+  kept word for word and excluded from Prettier.
+- `docs/prompts/` (original prompts), `docs/HARNESS.md` (how it works, reflection with real cases).
+- CI (approved by the team in chat): coverage limits and a new job running
+  `make integration-test`; CI runs on pull requests and on pushes to `main`. `make verify` now
+  uses the same coverage limits. Current coverage (lines / functions): backend 96 % (limit 90 %),
+  shared 98 % / 96 % (limits 95 / 90), extension 93 % / 96 % (90 / 85), web 100 % / 100 % (90 / 85).
+  Locally green; not yet run on GitHub.
+- Decided: GitHub Issues in the course repository are the plan, the repository is the log
+  (`AGENTS.md` §7a). For a task the team gives, the agent creates the issue itself; new ideas are
+  drafted first and created after the team's OK. Issue #1 is this harness.
 
 ### 2026-11-29: sync tested in the browser
 

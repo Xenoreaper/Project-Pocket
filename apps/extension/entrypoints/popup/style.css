@@ -151,6 +151,22 @@ textarea {
   margin-left: 2px;
 }
 
+/* Tag filter and sort order side by side; each select takes half the width. */
+.list-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.list-options select {
+  width: 100%;
+}
+
+.list-options .field-label {
+  margin-bottom: 3px;
+}
+
 .page-list {
   display: grid;
   gap: 10px;
@@ -264,8 +280,18 @@ button:disabled {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--text);
-  padding: 3px 8px;
   font-size: 11px;
+}
+
+/* The tag is a button that looks like the old plain pill. */
+.tag-button {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  padding: 3px 8px;
+  font-size: inherit;
+  cursor: pointer;
 }
 
 .page-card-note {

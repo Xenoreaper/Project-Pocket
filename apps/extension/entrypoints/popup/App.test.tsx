@@ -14,6 +14,7 @@ import {
   addCategory,
   getCategories,
   getPage,
+  getPages,
   savePage,
   setSyncState,
   updatePage,
@@ -40,6 +41,7 @@ async function seedPage(overrides: Partial<SavePageInput> = {}) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -128,7 +130,7 @@ describe("popup App", () => {
       expect(updated?.note).toBe("Try with bread");
     });
 
-    expect(await screen.findByText("quick")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "quick" })).toBeInTheDocument();
     expect(screen.getByText("Try with bread")).toBeInTheDocument();
     expect(screen.queryByLabelText("Note")).not.toBeInTheDocument();
   });
@@ -536,5 +538,118 @@ describe("popup sync", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 
     expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/stays on the server/));
+  });
+});
+
+describe("popup tag filter and sorting", () => {
+  /** Titles of the visible cards, top to bottom. */
+  function visibleTitles(): string[] {
+    const list = screen.getByRole("region", { name: "Saved pages" });
+    return within(list)
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent ?? "");
+  }
+
+  /**
+   * Save a page at a fixed time. Only `Date` is faked, so the async storage
+   * code keeps working; the storage layer stamps `savedAt` from `Date`.
+   */
+  async function seedAt(isoTime: string, title: string, category: CategoryId, tags: string[]) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(isoTime));
+    const page = await seedPage({ url: `https://example.com/${title}`, title, category });
+    vi.useRealTimers();
+    await updatePage(page.id, { tags });
+  }
+
+  /** Three pages: oldest "Banana soup", then "apple pie", newest "Cherry tart". */
+  async function seedThree() {
+    await seedAt("2026-01-01T10:00:00.000Z", "Banana soup", "recipes", ["Quick", "soup"]);
+    await seedAt("2026-02-01T10:00:00.000Z", "apple pie", "recipes", ["sweet"]);
+    await seedAt("2026-03-01T10:00:00.000Z", "Cherry tart", "diy", ["quick"]);
+  }
+
+  it("filters by one tag, ignoring case, and lists each tag once", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    const tagSelect = screen.getByLabelText("Tag");
+    // "Quick" and "quick" are one entry (spelling of the first page in list order).
+    expect(
+      within(tagSelect)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["All tags", "quick", "soup", "sweet"]);
+
+    fireEvent.change(tagSelect, { target: { value: "quick" } });
+    expect(visibleTitles()).toEqual(["Cherry tart", "Banana soup"]);
+  });
+
+  it("combines tag, category and search", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "quick" } });
+    fireEvent.click(screen.getByRole("button", { name: /^DIY Projects/ }));
+    expect(visibleTitles()).toEqual(["Cherry tart"]);
+
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "banana" } });
+    expect(screen.getByText("No pages match this filter.")).toBeInTheDocument();
+  });
+
+  it("clears the tag filter with All tags", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "sweet" } });
+    expect(visibleTitles()).toEqual(["apple pie"]);
+
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "" } });
+    expect(visibleTitles()).toHaveLength(3);
+  });
+
+  it("sets the tag filter when a tag on a card is clicked", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    fireEvent.click(screen.getByRole("button", { name: "soup" }));
+
+    expect(visibleTitles()).toEqual(["Banana soup"]);
+    expect(screen.getByLabelText("Tag")).toHaveValue("soup");
+  });
+
+  it("sorts newest first by default, then oldest first and by title", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    expect(visibleTitles()).toEqual(["Cherry tart", "apple pie", "Banana soup"]);
+
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "oldest" } });
+    expect(visibleTitles()).toEqual(["Banana soup", "apple pie", "Cherry tart"]);
+
+    // Title order ignores case: "apple pie" comes before "Banana soup".
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "title" } });
+    expect(visibleTitles()).toEqual(["apple pie", "Banana soup", "Cherry tart"]);
+  });
+
+  it("drops the tag filter when no page has that tag any more", async () => {
+    await seedThree();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Cherry tart" });
+
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "sweet" } });
+    expect(visibleTitles()).toEqual(["apple pie"]);
+
+    // Retag the only page that had "sweet": the filter must not hide everything.
+    const apple = (await getPages()).find((page) => page.title === "apple pie");
+    await updatePage(apple?.id ?? "", { tags: [] });
+
+    await waitFor(() => expect(visibleTitles()).toHaveLength(3));
+    expect(screen.getByLabelText("Tag")).toHaveValue("");
   });
 });
