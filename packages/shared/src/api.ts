@@ -26,6 +26,8 @@ export const API_ROUTES = {
   items: "/api/items",
   // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
   itemRecipe: "/api/items/{item_id}/recipe",
+  // Categories and tags the user has, for the filter selects.
+  itemFacets: "/api/items/facets",
 } as const;
 
 /** Path of `GET /api/items/{id}/recipe` for one item. */
@@ -166,6 +168,18 @@ export interface ItemListResponse {
   total: number;
 }
 
+/** One category in `ItemFacets`: its ID and the label saved with the items. */
+export interface CategoryFacet {
+  id: string;
+  label: string;
+}
+
+/** Response of `GET /api/items/facets`: the values the filter selects offer. */
+export interface ItemFacets {
+  categories: CategoryFacet[];
+  tags: string[];
+}
+
 /** Is this a plain object whose properties can be read safely? */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -301,6 +315,19 @@ export function isItemListResponse(value: unknown): value is ItemListResponse {
     Array.isArray(value.items) &&
     value.items.every(isSyncedItem) &&
     typeof value.total === "number"
+  );
+}
+
+/** Type guard for `GET /api/items/facets`. */
+export function isItemFacets(value: unknown): value is ItemFacets {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.categories) &&
+    value.categories.every(
+      (entry) => isRecord(entry) && typeof entry.id === "string" && typeof entry.label === "string",
+    ) &&
+    Array.isArray(value.tags) &&
+    value.tags.every((tag) => typeof tag === "string")
   );
 }
 

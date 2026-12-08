@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   apiErrorMessage,
   isAuthConfig,
+  isItemFacets,
   isItemListResponse,
   isRecipeResponse,
   recipeRoute,
@@ -212,5 +213,16 @@ describe("apiErrorMessage", () => {
 
   it("falls back to the status code", () => {
     expect(apiErrorMessage(502, undefined)).toBe("The server answered with HTTP 502.");
+  });
+});
+
+describe("isItemFacets", () => {
+  it("accepts categories and tags, rejects other shapes", () => {
+    const facets = { categories: [{ id: "recipes", label: "Recipes" }], tags: ["dinner"] };
+    expect(isItemFacets(facets)).toBe(true);
+    expect(isItemFacets({ categories: [], tags: [] })).toBe(true);
+    expect(isItemFacets({ categories: [{ id: "recipes" }], tags: [] })).toBe(false);
+    expect(isItemFacets({ categories: [], tags: [1] })).toBe(false);
+    expect(isItemFacets(null)).toBe(false);
   });
 });

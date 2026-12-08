@@ -17,7 +17,9 @@ import {
   API_ROUTES,
   type ApiUser,
   type AuthConfig,
+  type CategoryFacet,
   type Credentials,
+  type ItemFacets,
   type ItemListResponse,
   type LoginResponse,
   type OidcConfig,
@@ -83,6 +85,8 @@ const syncedItemKeys: KeysOf<SyncedItem> = {
   syncedAt: true,
   extractionStatus: true,
 };
+const categoryFacetKeys: KeysOf<CategoryFacet> = { id: true, label: true };
+const itemFacetsKeys: KeysOf<ItemFacets> = { categories: true, tags: true };
 const recipeStepKeys: KeysOf<RecipeStep> = { text: true, section: true };
 const recipeKeys: KeysOf<Recipe> = {
   name: true,
@@ -109,6 +113,8 @@ const PAIRS: [typeName: string, keys: Record<string, true>, backendSchema: strin
   ["PageSnapshot", snapshotKeys, "SnapshotPayload"],
   ["SyncedItem", syncedItemKeys, "ItemResponse"],
   ["ItemListResponse", itemListKeys, "ItemListResponse"],
+  ["CategoryFacet", categoryFacetKeys, "CategoryFacet"],
+  ["ItemFacets", itemFacetsKeys, "FacetsResponse"],
   ["RecipeStep", recipeStepKeys, "RecipeStep"],
   ["Recipe", recipeKeys, "Recipe"],
   ["RecipeResponse", recipeResponseKeys, "RecipeResponse"],
