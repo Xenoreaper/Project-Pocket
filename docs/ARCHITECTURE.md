@@ -28,7 +28,7 @@ flowchart LR
         API["FastAPI backend<br/>(built: /api/health)"]
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: empty schema)")]
         Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(planned)"]
-        LLM["LLM provider interface<br/>(built) + providers<br/>(planned)"]
+        LLM["LLM provider interface<br/>(built) + OpenAI-compatible<br/>provider (built, off by default)"]
         Export["Exporters<br/>CSV / Mealie<br/>(planned)"]
     end
 
@@ -278,7 +278,10 @@ local `SavedPage` in `packages/shared`. On the server, `saved_items` stores the 
 extraction result in three nullable columns (`extraction_status`, `extraction_data`,
 `extraction_error`; migration 0003). Extraction runs synchronously inside `POST /api/items` through
 the plugin registry in `backend/app/extraction/` (ADR 0004); a failure is stored, never raised. The
-recipe is served by its own endpoint so item lists stay small.
+recipe is served by its own endpoint so item lists stay small. When a recipes page has no JSON-LD
+Recipe and `POCKET_LLM_PROVIDER` is set, `app/extraction/llm_recipe.py` asks the LLM (the page text
+leaves the server) and validates the answer with the same `Recipe` model; `Recipe.source` is `script`
+or `llm`, stored inside `extraction_data` (no extra column). Invalid output is stored as `failed`.
 
 | Field                               | Meaning                                                                             |
 | ----------------------------------- | ----------------------------------------------------------------------------------- |

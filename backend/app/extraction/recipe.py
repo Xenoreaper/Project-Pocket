@@ -11,7 +11,7 @@ after schema.org/Recipe (AGENTS.md section 6).
 
 import html
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
@@ -52,6 +52,9 @@ class Recipe(ApiModel):
     prep_time: str | None = None
     cook_time: str | None = None
     total_time: str | None = None
+    # Where the data came from: "script" (JSON-LD) or "llm" (fallback). Lets the UI
+    # and exports tell the two apart, because LLM output deserves a second look.
+    source: Literal["script", "llm"] = "script"
 
 
 def _text(value: Any) -> str | None:
@@ -156,8 +159,45 @@ def _ingredients(value: Any) -> list[str]:
     return [text for text in texts if text]
 
 
+def recipe_from_node(node: dict[str, Any], source: Literal["script", "llm"] = "script") -> Recipe:
+    """
+    Build a validated `Recipe` from one schema.org/Recipe-shaped dict.
+
+    Used for real JSON-LD (`source="script"`) and for the answer of the LLM fallback
+    (`source="llm"`), so both go through the same cleaning and the same validation.
+
+    Raises:
+        ExtractionError: if what the node contains is not a usable recipe (no name,
+            or neither ingredients nor steps).
+    """
+    try:
+        recipe = Recipe(
+            name=_first_text(node.get("name")) or "",
+            description=_first_text(node.get("description")),
+            image=_image(node.get("image")),
+            ingredients=_ingredients(node.get("recipeIngredient")),
+            steps=_steps(node.get("recipeInstructions")),
+            recipe_yield=_first_text(node.get("recipeYield")),
+            prep_time=_duration(node.get("prepTime")),
+            cook_time=_duration(node.get("cookTime")),
+            total_time=_duration(node.get("totalTime")),
+            source=source,
+        )
+    except ValidationError as error:
+        # Normally only an empty name; report the first problem in plain words.
+        first = error.errors()[0]
+        location = ".".join(str(part) for part in first["loc"])
+        message = f"The recipe data is invalid: {location} ({first['msg']})."
+        raise ExtractionError(message) from error
+
+    # A recipe without content is useless for export, so treat it as a failure.
+    if not recipe.ingredients and not recipe.steps:
+        raise ExtractionError("The Recipe has neither ingredients nor steps.")
+    return recipe
+
+
 class RecipePlugin:
-    """Extraction plugin for the category "recipes" (script-based, no LLM)."""
+    """Extraction plugin for the category "recipes" (script-based, JSON-LD)."""
 
     category = "recipes"
 
@@ -173,27 +213,4 @@ class RecipePlugin:
         node = _find_recipe(json_ld if isinstance(json_ld, list) else [])
         if node is None:
             raise ExtractionError("No schema.org Recipe found in the page data.")
-
-        try:
-            recipe = Recipe(
-                name=_first_text(node.get("name")) or "",
-                description=_first_text(node.get("description")),
-                image=_image(node.get("image")),
-                ingredients=_ingredients(node.get("recipeIngredient")),
-                steps=_steps(node.get("recipeInstructions")),
-                recipe_yield=_first_text(node.get("recipeYield")),
-                prep_time=_duration(node.get("prepTime")),
-                cook_time=_duration(node.get("cookTime")),
-                total_time=_duration(node.get("totalTime")),
-            )
-        except ValidationError as error:
-            # Normally only an empty name; report the first problem in plain words.
-            first = error.errors()[0]
-            location = ".".join(str(part) for part in first["loc"])
-            message = f"The recipe data is invalid: {location} ({first['msg']})."
-            raise ExtractionError(message) from error
-
-        # A recipe without content is useless for export, so treat it as a failure.
-        if not recipe.ingredients and not recipe.steps:
-            raise ExtractionError("The Recipe has neither ingredients nor steps.")
-        return recipe
+        return recipe_from_node(node)
