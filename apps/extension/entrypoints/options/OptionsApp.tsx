@@ -256,7 +256,8 @@ export default function OptionsApp() {
                 <p className="form-hint">
                   The Keycloak client <code>{server.config.oidc.clientId}</code> must allow the
                   redirect URI <code>{redirectAddress}*</code> and the web origin{" "}
-                  <code>{extensionOrigin()}</code>.
+                  <code>{extensionOrigin()}</code> (or have Web origins set to <code>*</code>, as
+                  the realm files of this project do).
                 </p>
               )}
             </>
