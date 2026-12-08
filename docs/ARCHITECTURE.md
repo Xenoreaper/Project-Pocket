@@ -233,8 +233,8 @@ See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and reje
 
 ## Main flow (built up to browsing; export planned)
 
-Saving, sync, script-based extraction and browsing are built. The LLM fallback (issue #7) and the
-export (issues #12–#14) are planned.
+Saving, sync, script-based extraction, the optional LLM fallback and browsing are built. The
+export (issues #12–#14) is planned.
 
 ```mermaid
 sequenceDiagram
