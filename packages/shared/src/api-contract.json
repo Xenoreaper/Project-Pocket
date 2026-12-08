@@ -22,6 +22,9 @@
       "get",
       "post"
     ],
+    "/api/items/facets": [
+      "get"
+    ],
     "/api/items/{item_id}/recipe": [
       "get"
     ]
@@ -37,6 +40,26 @@
         "oidc",
         "provider",
         "registrationEnabled"
+      ]
+    },
+    "CategoryFacet": {
+      "properties": [
+        "id",
+        "label"
+      ],
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "FacetsResponse": {
+      "properties": [
+        "categories",
+        "tags"
+      ],
+      "required": [
+        "categories",
+        "tags"
       ]
     },
     "HealthResponse": {

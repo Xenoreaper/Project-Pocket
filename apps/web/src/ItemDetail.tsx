@@ -1,0 +1,207 @@
+/**
+ * The detail view of one synced page: its metadata (title, source link, site,
+ * category, tags, note, saved date) and, below, the recipe the server
+ * extracted from it.
+ *
+ * The metadata comes from the list item that was clicked, so it shows at once.
+ * Only the recipe needs a request (`GET /api/items/{id}/recipe`); while that
+ * loads, fails or finds nothing, the metadata stays visible.
+ */
+import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
+import { useEffect, useState } from "react";
+import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
+import { AuthExpiredError, fetchRecipe } from "./pocketApi";
+
+interface ItemDetailProps {
+  /** The item that was opened in the list. */
+  item: SyncedItem;
+  /** Returns a valid token (renewing it if needed); throws AuthExpiredError. */
+  getToken: () => Promise<string>;
+  /** Called when the login is no longer valid; the parent shows the login. */
+  onExpired: (message: string) => void;
+  /** Called by the Back button; the parent shows the list again. */
+  onBack: () => void;
+}
+
+/** UI state of the recipe request. */
+type RecipeState =
+  | { status: "loading" }
+  | { status: "recipe"; recipe: Recipe }
+  | { status: "none" } // the server answered, but there is no recipe
+  | { status: "error"; message: string };
+
+/** Heading and value pairs of a recipe's yield and times, skipping missing ones. */
+function recipeFacts(recipe: Recipe): [string, string][] {
+  const facts: [string, string | null][] = [
+    ["Yield", recipe.recipeYield],
+    ["Prep time", recipe.prepTime ? formatDuration(recipe.prepTime) : null],
+    ["Cook time", recipe.cookTime ? formatDuration(recipe.cookTime) : null],
+    ["Total time", recipe.totalTime ? formatDuration(recipe.totalTime) : null],
+  ];
+  return facts.filter((fact): fact is [string, string] => fact[1] !== null && fact[1] !== "");
+}
+
+/**
+ * The recipe part of the detail view.
+ *
+ * Steps keep their optional section headings (e.g. "For the sauce"): a
+ * heading is printed whenever the section changes. The numbering follows
+ * the step order across sections.
+ */
+function RecipeSection({ recipe }: { recipe: Recipe }) {
+  const image = recipe.image ? safeHref(recipe.image) : null;
+  const facts = recipeFacts(recipe);
+  return (
+    <section className="recipe" aria-label="Recipe">
+      <h3>{recipe.name}</h3>
+      {/* The image sits on a third-party site: send no Referer and load it lazily. */}
+      {image && (
+        <img
+          className="recipe-image"
+          src={image}
+          alt={recipe.name}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+        />
+      )}
+      {recipe.description && <p>{recipe.description}</p>}
+      {facts.length > 0 && (
+        <dl className="facts">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <h4>Ingredients</h4>
+      <ul className="ingredients">
+        {recipe.ingredients.map((ingredient, index) => (
+          // Ingredients may repeat, so the index is part of the key.
+          <li key={`${index}-${ingredient}`}>{ingredient}</li>
+        ))}
+      </ul>
+      <h4>Steps</h4>
+      <ol className="steps">
+        {recipe.steps.map((step, index) => (
+          <li key={`${index}-${step.text}`}>
+            {/* Print a section heading when it differs from the previous step's. */}
+            {step.section && step.section !== recipe.steps[index - 1]?.section && (
+              <strong className="step-section">{step.section}</strong>
+            )}
+            {step.text}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Detail view of one item, with its recipe. */
+export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDetailProps) {
+  const [state, setState] = useState<RecipeState>({ status: "loading" });
+  // Incrementing this re-runs the effect: the Retry button.
+  const [attempt, setAttempt] = useState(0);
+
+  // Load the recipe whenever another item is opened or Retry is pressed.
+  useEffect(() => {
+    // `cancelled` drops the answer of an outdated request (Back, unmount).
+    let cancelled = false;
+    getToken()
+      .then((token) => fetchRecipe(token, item.id))
+      .then((response) => {
+        if (cancelled) return;
+        // Only "ok" carries a recipe; "failed", "not_applicable" and null do not.
+        setState(
+          response.status === "ok" && response.recipe
+            ? { status: "recipe", recipe: response.recipe }
+            : { status: "none" },
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof AuthExpiredError) {
+          onExpired(error.message);
+          return;
+        }
+        setState({
+          status: "error",
+          message: error instanceof Error ? error.message : "Could not load the recipe.",
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // `getToken` and `onExpired` come from the parent and may change identity
+    // on every render; reloading for that would loop. Only the item/attempt reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id, attempt]);
+
+  /** Load the recipe again after an error. */
+  function retry() {
+    setState({ status: "loading" });
+    setAttempt((value) => value + 1);
+  }
+
+  const href = safeHref(item.url);
+
+  return (
+    <article className="detail">
+      <button type="button" className="secondary" onClick={onBack}>
+        Back to the list
+      </button>
+
+      <section className="card">
+        <h2>{item.title}</h2>
+        <p className="muted">
+          {siteOf(item)} · saved {formatDate(item.savedAt)}
+        </p>
+        {href ? (
+          <p>
+            <a href={href} target="_blank" rel="noopener noreferrer">
+              Open the original page
+            </a>
+          </p>
+        ) : (
+          <p className="muted">The address of this page cannot be opened safely.</p>
+        )}
+        <ul className="chips">
+          <li>{item.categoryLabel}</li>
+          {item.tags.map((tag) => (
+            <li key={tag} className="tag">
+              {tag}
+            </li>
+          ))}
+        </ul>
+        {item.note && (
+          <>
+            <h4>Note</h4>
+            <p className="note">{item.note}</p>
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        {state.status === "loading" && <p className="muted">Loading the recipe…</p>}
+        {state.status === "error" && (
+          <>
+            <p className="error" role="alert">
+              {state.message}
+            </p>
+            <button type="button" onClick={retry}>
+              Retry
+            </button>
+          </>
+        )}
+        {state.status === "none" && (
+          <p className="muted">
+            No recipe data found on this page. The page may not contain a recipe in a format Pocket
+            can read.
+          </p>
+        )}
+        {state.status === "recipe" && <RecipeSection recipe={state.recipe} />}
+      </section>
+    </article>
+  );
+}

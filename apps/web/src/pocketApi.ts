@@ -10,12 +10,17 @@ import {
   API_ROUTES,
   apiErrorMessage,
   isAuthConfig,
+  isItemFacets,
   isItemListResponse,
   isLoginResponse,
+  isRecipeResponse,
+  recipeRoute,
   type AuthConfig,
   type Credentials,
+  type ItemFacets,
   type ItemListResponse,
   type LoginResponse,
+  type RecipeResponse,
 } from "@project-pocket/shared/api";
 
 /** A request failed. `status` is 0 when the server could not be reached or answered oddly. */
@@ -99,8 +104,34 @@ export async function logoutOnServer(token: string): Promise<void> {
   }
 }
 
+/** How the list is ordered. The values are the server's `sort` parameter. */
+export type SortOrder = "newest" | "oldest" | "title";
+
+/** The search, filters and sort order of the list. An empty string means "no filter". */
+export interface ItemQuery {
+  /** Search text (title, URL, note, tags). */
+  q: string;
+  /** A category ID, e.g. "recipes". */
+  category: string;
+  /** One tag, compared ignoring case. */
+  tag: string;
+  sort: SortOrder;
+}
+
+/** No filter, newest first: what the list shows at the start. */
+export const DEFAULT_QUERY: ItemQuery = { q: "", category: "", tag: "", sort: "newest" };
+
+/** Is any filter set? (The sort order is not a filter.) */
+export function hasFilters(query: ItemQuery): boolean {
+  return query.q !== "" || query.category !== "" || query.tag !== "";
+}
+
 /**
- * `GET /api/items`: one page of the logged-in user's synced pages, newest first.
+ * `GET /api/items`: one page of the logged-in user's synced pages.
+ *
+ * Filtering and sorting happen on the server (query parameters), so `total`
+ * counts all matches and paging stays correct. Parameters that keep their
+ * default are left out of the URL.
  *
  * @throws AuthExpiredError when the server refuses the token (HTTP 401)
  * @throws ApiError for other failures
@@ -109,10 +140,17 @@ export async function fetchItems(
   token: string,
   limit: number,
   offset: number,
+  query: ItemQuery = DEFAULT_QUERY,
 ): Promise<ItemListResponse> {
+  // URLSearchParams encodes special characters (&, #, spaces) in the search text.
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (query.q !== "") params.set("q", query.q);
+  if (query.category !== "") params.set("category", query.category);
+  if (query.tag !== "") params.set("tag", query.tag);
+  if (query.sort !== "newest") params.set("sort", query.sort);
   let body: unknown;
   try {
-    body = await request(`${API_ROUTES.items}?limit=${limit}&offset=${offset}`, {
+    body = await request(`${API_ROUTES.items}?${params.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
   } catch (error) {
@@ -121,6 +159,50 @@ export async function fetchItems(
   }
   if (!isItemListResponse(body)) {
     throw new ApiError("The server sent an unexpected list.", 0);
+  }
+  return body;
+}
+
+/**
+ * `GET /api/items/facets`: the categories and tags the user has, for the filter selects.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures
+ */
+export async function fetchFacets(token: string): Promise<ItemFacets> {
+  let body: unknown;
+  try {
+    body = await request(API_ROUTES.itemFacets, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isItemFacets(body)) {
+    throw new ApiError("The server sent unexpected filter values.", 0);
+  }
+  return body;
+}
+
+/**
+ * `GET /api/items/{id}/recipe`: the recipe the server extracted from one saved page.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404 if the item is not the user's)
+ */
+export async function fetchRecipe(token: string, itemId: string): Promise<RecipeResponse> {
+  let body: unknown;
+  try {
+    body = await request(recipeRoute(itemId), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isRecipeResponse(body)) {
+    throw new ApiError("The server sent an unexpected recipe.", 0);
   }
   return body;
 }

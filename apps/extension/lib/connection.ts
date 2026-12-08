@@ -400,27 +400,47 @@ export async function clearConnection(): Promise<void> {
   await resetSyncStates();
 }
 
+/** How long the server is given to hear about a logout before we give up. */
+const LOGOUT_NOTIFY_TIMEOUT_MS = 5_000;
+
 /**
- * Log out: end the session on the server (best effort), then forget it.
+ * Log out: forget the connection locally FIRST, then tell the server.
+ *
+ * Why this order: the user must be logged out at once, even if the server is
+ * unreachable (a request to a dead server can hang for a long time). The
+ * tokens are read before clearing, because clearing deletes them; they are
+ * only needed for the notification.
+ *
+ * The notification (Pocket logout or Keycloak revocation) is best effort: it
+ * is NOT awaited, it gets an `AbortSignal.timeout` (standard in Chrome and
+ * Firefox) so it cannot hang forever, and every failure is ignored.
  *
  * Saved pages stay in the extension; only their sync state is reset.
+ *
+ * @param timeoutMs how long the best-effort notification may take
  */
-export async function disconnect(deps: ConnectionDeps = defaultDeps): Promise<void> {
+export async function disconnect(
+  deps: ConnectionDeps = defaultDeps,
+  timeoutMs: number = LOGOUT_NOTIFY_TIMEOUT_MS,
+): Promise<void> {
   const connection = await getConnection();
-  if (connection) {
-    const { auth } = connection;
-    try {
-      if (auth.kind === "pocket") {
-        await deps.fetch(`${connection.serverUrl}${API_ROUTES.logout}`, {
+  await clearConnection();
+  if (!connection) {
+    return;
+  }
+  const { auth } = connection;
+  // Every request of the notification is aborted after `timeoutMs`.
+  const signal = AbortSignal.timeout(timeoutMs);
+  const notify =
+    auth.kind === "pocket"
+      ? deps.fetch(`${connection.serverUrl}${API_ROUTES.logout}`, {
           method: "POST",
           headers: { Authorization: `Bearer ${auth.token}` },
-        });
-      } else {
-        await endKeycloakSession(auth, auth.clientId, auth.refreshToken, deps.fetch);
-      }
-    } catch {
-      // The server may be offline; logging out locally must still work.
-    }
-  }
-  await clearConnection();
+          signal,
+        })
+      : endKeycloakSession(auth, auth.clientId, auth.refreshToken, (input, init) =>
+          deps.fetch(input, { ...init, signal }),
+        );
+  // Deliberately not awaited; a failure or timeout is ignored on purpose.
+  void Promise.resolve(notify).catch(() => undefined);
 }

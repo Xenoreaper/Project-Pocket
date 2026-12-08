@@ -210,3 +210,116 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
 }
+
+/* "Details" button on a list card. */
+.open-item {
+  margin-top: 12px;
+}
+
+/* The detail view of one item and its recipe. */
+.detail {
+  display: grid;
+  gap: 12px;
+}
+
+.detail .card {
+  overflow-wrap: anywhere; /* long titles, notes and URLs must not widen the page */
+}
+
+.detail > button {
+  justify-self: start; /* the Back button must not stretch over the whole width */
+}
+
+.detail h2,
+.detail h3 {
+  margin: 0 0 8px;
+}
+
+.detail h4 {
+  margin: 16px 0 8px;
+}
+
+.note {
+  white-space: pre-wrap; /* keep the line breaks of the user's note */
+}
+
+.recipe-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+  border-radius: 8px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.facts dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.ingredients,
+.steps {
+  margin: 0;
+  padding-left: 24px;
+}
+
+.ingredients li,
+.steps li {
+  margin-bottom: 8px;
+}
+
+.step-section {
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* Filter bar above the list: stacks on a phone, a row on wider screens. */
+.filters {
+  display: grid;
+  gap: 8px 12px;
+}
+
+.filters-search {
+  display: flex;
+  align-items: flex-end; /* the button lines up with the bottom of the field */
+  gap: 8px;
+}
+
+.filters-search label {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.filters-selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 12px;
+}
+
+select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-soft);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.filters > button {
+  justify-self: start;
+}
