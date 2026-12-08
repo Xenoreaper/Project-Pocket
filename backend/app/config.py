@@ -96,6 +96,39 @@ class Settings(BaseSettings):
     # SECRET: a Mealie API token from the user's Mealie settings. Never in the repo.
     mealie_token: str = ""
 
+    # Optional LLM fallback for extraction. Empty = off (the default): pages
+    # without schema.org data then simply stay "failed". With "openai-compatible",
+    # the page text is sent to the host below (OpenAI, Ollama, GWDG, ...).
+    llm_provider: Literal["", "openai-compatible"] = ""
+    # Example: https://api.openai.com/v1 or http://ollama:11434/v1
+    llm_base_url: str = ""
+    llm_model: str = ""
+    llm_api_key: str = ""  # SECRET: only in .env, never in the repo
+    # `gt=0` rejects zero or negative timeouts at startup.
+    llm_timeout_seconds: float = Field(default=60, gt=0)
+
+    # Background extraction (app/extraction/worker.py). The upload only queues a
+    # page; a worker thread started with the app extracts it. Switching it off
+    # leaves new items "pending" forever (useful for debugging and for tests).
+    extraction_worker_enabled: bool = True
+    # How often the worker looks for new "pending" items when it has nothing to do.
+    extraction_poll_seconds: float = Field(default=2, gt=0)
+    # Delay before the first retry of a failed LLM request; it doubles each time
+    # (30 s, then 60 s). Three attempts in total, see `MAX_ATTEMPTS` in the worker.
+    extraction_retry_base_seconds: float = Field(default=30, gt=0)
+
+    @model_validator(mode="after")
+    def _check_llm_settings(self) -> "Settings":
+        """Refuse an LLM setup that cannot work, when the app starts."""
+        if not self.llm_provider:
+            return self
+        if not self.llm_base_url or not self.llm_model:
+            raise ValueError("POCKET_LLM_PROVIDER needs POCKET_LLM_BASE_URL and POCKET_LLM_MODEL.")
+        # Only http(s): urllib would also open file:// URLs.
+        if not self.llm_base_url.startswith(("http://", "https://")):
+            raise ValueError("POCKET_LLM_BASE_URL must start with http:// or https://.")
+        return self
+
     @model_validator(mode="after")
     def _check_oidc_settings(self) -> "Settings":
         """

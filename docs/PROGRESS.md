@@ -48,11 +48,10 @@ documented in
 Goal: an explicit sync sends local items to the self-hosted backend; every user sees only their own
 pocket.
 
-- [~] User accounts (registration/login) and session handling (backend built)
-- [~] `SavedItem` SQLModel model + first real Alembic migration (built and run in Docker; docs open)
-- [~] `POST /api/items` and `GET /api/items` scoped to the authenticated user (built and run in
-  Docker; docs open)
-- [~] Optional Keycloak login via OpenID Connect (backend token check built)
+- [x] User accounts (registration/login) and session handling
+- [x] `SavedItem` SQLModel model + first real Alembic migration
+- [x] `POST /api/items` and `GET /api/items` scoped to the authenticated user
+- [x] Optional Keycloak login via OpenID Connect
 - [x] Shared API types and response guards in `packages/shared` (`@project-pocket/shared/api`)
 - [x] Optional Keycloak connection and test container with a realm (Compose profile; checked with
       a real token)
@@ -73,11 +72,13 @@ pocket.
 - [x] Extension sync button with retry and conflict handling (no data loss offline) (tested in
       Chromium and Firefox against the home server)
 - [x] Web app login (local, Keycloak and LDAP) and item list (#3, PR #28)
-- [ ] M2 documentation: ADR for accounts and sync, `ARCHITECTURE.md` updated
+- [x] Automatic sync after saving and every 15 minutes, setting "Sync automatically" (#18; browser
+      check by the humans pending)
+- [x] M2 documentation: ADR 0006 for accounts and sync, `ARCHITECTURE.md` updated (#4)
 
 **Acceptance criteria:**
 
-- Saving a page still works offline and without an account; sync is an explicit user action.
+- Saving a page still works offline and without an account; sync is optional and never blocks a save (automatic since #18).
 - The extension can be linked to a self-hosted server with its URL and an account.
 - Without Keycloak configuration, the whole stack works with local accounts only.
 - With `POCKET_AUTH_PROVIDER=ldap`, users log in with their directory password; local accounts and
@@ -97,6 +98,9 @@ Goal: script-based extraction first, LLM only as a validated fallback.
 - [x] Pydantic validation of extracted recipes (#6)
 - [ ] LLM provider interface implementation (at least one provider) behind a config flag
 - [ ] Tests with saved HTML fixtures; LLM mocked, no network
+- [x] Background extraction: upload answers at once, an in-process worker extracts, retries for
+      failed LLM requests, backfill, `POST /api/items/{id}/extract` (#43, ADR 0008; manual server
+      check open)
 
 **Acceptance criteria:**
 
@@ -112,8 +116,11 @@ Goal: the web app becomes the mobile-friendly pocket UI for browsing and editing
 
 - [ ] Category/tag filters, search, sorting
 - [ ] Item detail view (recipe ingredients/instructions)
-- [ ] Edit extracted recipes
-- [ ] Manual tags and notes
+- [ ] Extraction status badge in list and detail view (#42; manual browser check open)
+- [ ] Edit extracted recipes (implemented, manual browser check open): form in the detail view, saved recipe is "done" (confirmed) and
+      protected from uploads, worker and re-extraction; create a recipe by hand for a failed page
+      (#10, ADR 0009; manual browser check open; builds on #43)
+- [ ] Manual tags and notes (implemented; #10, same form)
 - [ ] Responsive/mobile check, PWA install test
 
 **Acceptance criteria:**

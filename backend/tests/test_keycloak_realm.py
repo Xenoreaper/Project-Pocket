@@ -110,13 +110,12 @@ def test_both_realms_allow_the_extension(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", [TEST_REALM, SERVER_REALM], ids=["test", "server"])
-def test_both_realms_accept_token_requests_from_the_chrome_extension(path: Path) -> None:
+def test_both_realms_accept_token_requests_from_any_extension_origin(path: Path) -> None:
     """
     The browser sends the extension's origin with the token request, and
     Keycloak answers "403 Invalid origin" for an origin it does not know.
-    Firefox origins are random per install and are added by hand.
+    Firefox origins are random per installation, so the team decided on `*`
+    (ADR 0006, addendum). That is only safe while the client stays public with
+    PKCE and exact redirect addresses; the tests above guard both.
     """
-    web_origins = pocket_client(load_realm(path))["webOrigins"]
-
-    assert "chrome-extension://loefomnnakopgagmmkoejlmcaekccedf" in web_origins
-    assert "*" not in web_origins
+    assert pocket_client(load_realm(path))["webOrigins"] == ["*"]

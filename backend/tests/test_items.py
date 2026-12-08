@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from app.api import items as items_module
 from app.api.items import MAX_ITEM_BYTES
+from app.extraction.worker import process_pending_once
 from app.models import SavedItem, User, utc_now
 
 Headers = dict[str, str]
@@ -282,7 +283,130 @@ def test_list_rejects_bad_paging(client: TestClient, anna: Headers, params: dict
     assert client.get("/api/items", params=params, headers=anna).status_code == 422
 
 
-# --- Extraction (M3): the recipe is extracted on upload and stored -----------------
+# --- Filters, search and sorting (#8) -------------------------------------------------
+
+
+def upload(client: TestClient, headers: Headers, name: str, **overrides: Any) -> None:
+    """Upload a page whose URL and title come from `name`."""
+    body = page(url=f"https://example.com/{name}", title=name, **overrides)
+    assert client.post("/api/items", json=body, headers=headers).status_code in (200, 201)
+
+
+def saved(day: int) -> dict[str, str]:
+    """Upload dates for a given day of November 2026."""
+    stamp = f"2026-11-{day:02d}T10:00:00Z"
+    return {"savedAt": stamp, "updatedAt": stamp}
+
+
+def titles(client: TestClient, headers: Headers, **params: Any) -> list[str]:
+    """List titles for the given query parameters."""
+    response = client.get("/api/items", params=params, headers=headers)
+    assert response.status_code == 200
+    return [item["title"] for item in response.json()["items"]]
+
+
+@pytest.fixture
+def stocked(client: TestClient, anna: Headers) -> Headers:
+    """Anna's pocket: three pages with different dates, titles, categories and tags."""
+    upload(client, anna, "Pasta", tags=["Dinner", "Quick"], note="with garlic", **saved(2))
+    upload(client, anna, "apple pie", tags=["dessert"], note="", **saved(1))
+    shelf_tags = ["wood", "100%"]
+    upload(client, anna, "Shelf", category="diy", categoryLabel="DIY", tags=shelf_tags, **saved(3))
+    return anna
+
+
+def test_filter_params_default_to_newest_first_unfiltered(
+    client: TestClient, stocked: Headers
+) -> None:
+    """Without the new parameters the answer is the old one."""
+    assert titles(client, stocked) == ["Shelf", "Pasta", "apple pie"]
+
+
+def test_sort_orders(client: TestClient, stocked: Headers) -> None:
+    """Newest, oldest and title (case-insensitive A to Z)."""
+    assert titles(client, stocked, sort="newest") == ["Shelf", "Pasta", "apple pie"]
+    assert titles(client, stocked, sort="oldest") == ["apple pie", "Pasta", "Shelf"]
+    assert titles(client, stocked, sort="title") == ["apple pie", "Pasta", "Shelf"]
+    assert client.get("/api/items", params={"sort": "random"}, headers=stocked).status_code == 422
+
+
+def test_category_filter(client: TestClient, stocked: Headers) -> None:
+    """Only items of the chosen category."""
+    assert titles(client, stocked, category="diy") == ["Shelf"]
+    assert titles(client, stocked, category="lyrics") == []
+
+
+def test_tag_filter_ignores_case_and_needs_the_whole_tag(
+    client: TestClient, stocked: Headers
+) -> None:
+    """A tag filter finds "Dinner" with "dinner", but not with "din"."""
+    assert titles(client, stocked, tag="dinner") == ["Pasta"]
+    assert titles(client, stocked, tag="QUICK") == ["Pasta"]
+    assert titles(client, stocked, tag="din") == []
+
+
+def test_search_covers_title_url_note_and_tags(client: TestClient, stocked: Headers) -> None:
+    """The search text may match any of the four fields, in any letter case."""
+    assert titles(client, stocked, q="APPLE") == ["apple pie"]  # title
+    assert titles(client, stocked, q="example.com/shelf") == ["Shelf"]  # URL
+    assert titles(client, stocked, q="GARLIC") == ["Pasta"]  # note
+    assert titles(client, stocked, q="desser") == ["apple pie"]  # part of a tag
+
+
+def test_search_treats_wildcards_literally(client: TestClient, stocked: Headers) -> None:
+    """% and _ are ordinary characters, not LIKE wildcards."""
+    assert titles(client, stocked, q="100%") == ["Shelf"]
+    assert titles(client, stocked, q="%") == ["Shelf"]
+    assert titles(client, stocked, q="_") == []
+
+
+def test_filters_combine_and_total_counts_matches(client: TestClient, anna: Headers) -> None:
+    """All filters are ANDed; `total` and paging follow the filtered set."""
+    for day in range(1, 4):
+        upload(client, anna, f"Soup {day}", tags=["soup"], **saved(day))
+    upload(client, anna, "Soup salad", tags=["salad"], **saved(4))
+
+    params: dict[str, Any] = {"q": "soup", "tag": "soup", "limit": 2}
+    first = client.get("/api/items", params=params, headers=anna).json()
+    assert first["total"] == 3
+    assert len(first["items"]) == 2
+    second = client.get("/api/items", params={**params, "offset": 2}, headers=anna).json()
+    assert [item["title"] for item in second["items"]] == ["Soup 1"]
+    none = client.get(
+        "/api/items", params={"q": "soup", "tag": "salad", "category": "diy"}, headers=anna
+    )
+    assert none.json() == {"items": [], "total": 0}
+
+
+def test_filters_never_show_other_users_items(
+    client: TestClient, stocked: Headers, ben: Headers
+) -> None:
+    """Ben searches for Anna's words and finds nothing; facets are private too."""
+    upload(client, ben, "Ben page", tags=["ben-only"])
+    assert titles(client, ben, q="pasta") == []
+    assert titles(client, ben, tag="dinner") == []
+    assert titles(client, ben, category="diy") == []
+    facets = client.get("/api/items/facets", headers=ben).json()
+    assert facets["tags"] == ["ben-only"]
+
+
+def test_facets_list_categories_and_tags_once(client: TestClient, stocked: Headers) -> None:
+    """Tags are de-duplicated ignoring case and sorted; categories carry their label."""
+    upload(client, stocked, "Second", tags=["dinner"])
+    facets = client.get("/api/items/facets", headers=stocked).json()
+    assert facets["tags"] == ["100%", "dessert", "Dinner", "Quick", "wood"]
+    assert facets["categories"] == [
+        {"id": "diy", "label": "DIY"},
+        {"id": "recipes", "label": "Recipes"},
+    ]
+
+
+def test_facets_require_login(client: TestClient) -> None:
+    """Like every item endpoint."""
+    assert client.get("/api/items/facets").status_code == 401
+
+
+# --- Extraction (M3): the upload queues it, the background worker extracts it ------
 
 RECIPE_LD = {
     "@type": "Recipe",
@@ -290,6 +414,13 @@ RECIPE_LD = {
     "recipeIngredient": ["1 kg tomatoes"],
     "recipeInstructions": [{"@type": "HowToStep", "text": "Simmer."}],
 }
+
+
+def run_worker(engine: Engine) -> None:
+    """Let the background worker finish everything that is due (no thread, no sleeping)."""
+    with Session(engine) as session:
+        while process_pending_once(session):
+            pass
 
 
 def recipe_page(**overrides: Any) -> dict[str, Any]:
@@ -301,10 +432,11 @@ def recipe_page(**overrides: Any) -> dict[str, Any]:
 def test_upload_extracts_and_stores_the_recipe(
     client: TestClient, anna: Headers, engine: Engine
 ) -> None:
-    """A recipe page gets status "ok", and the endpoint returns the validated recipe."""
+    """A recipe page is "pending" after the upload and "ok" after the worker ran."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
 
-    assert created["extractionStatus"] == "ok"
+    assert created["extractionStatus"] == "pending"
+    run_worker(engine)
     body = client.get(f"/api/items/{created['id']}/recipe", headers=anna).json()
     assert body["status"] == "ok"
     assert body["error"] is None
@@ -316,12 +448,14 @@ def test_upload_extracts_and_stores_the_recipe(
     assert stored.extraction_data["name"] == "Tomato Soup"
 
 
-def test_failed_extraction_is_stored_not_raised(client: TestClient, anna: Headers) -> None:
-    """The default test page has no usable Recipe: the upload still succeeds."""
+def test_failed_extraction_is_stored_not_raised(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """The default test page has no usable Recipe: the upload succeeds, the item fails later."""
     response = client.post("/api/items", json=page(), headers=anna)
+    run_worker(engine)
 
     assert response.status_code == 201
-    assert response.json()["extractionStatus"] == "failed"
     body = client.get(f"/api/items/{response.json()['id']}/recipe", headers=anna).json()
     assert body["status"] == "failed"
     assert body["recipe"] is None
@@ -336,24 +470,31 @@ def test_other_categories_are_not_applicable(client: TestClient, anna: Headers) 
     assert body == {"status": "not_applicable", "recipe": None, "error": None}
 
 
-def test_newer_upload_runs_extraction_again(client: TestClient, anna: Headers) -> None:
-    """A failed item becomes "ok" once a newer version has a real recipe."""
+def test_newer_upload_runs_extraction_again(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """A failed item is queued again by a newer version and becomes "ok" with a real recipe."""
     first = client.post("/api/items", json=page(), headers=anna).json()
-    assert first["extractionStatus"] == "failed"
+    run_worker(engine)
+    assert client.get(f"/api/items/{first['id']}/recipe", headers=anna).json()["status"] == "failed"
 
     second = client.post(
         "/api/items", json=recipe_page(updatedAt="2026-11-02T10:00:00Z"), headers=anna
     ).json()
+    assert second["extractionStatus"] == "pending"
+    run_worker(engine)
 
-    assert second["extractionStatus"] == "ok"
     body = client.get(f"/api/items/{first['id']}/recipe", headers=anna).json()
     assert body["recipe"]["name"] == "Tomato Soup"
     assert body["error"] is None
 
 
-def test_older_upload_keeps_the_existing_extraction(client: TestClient, anna: Headers) -> None:
+def test_older_upload_keeps_the_existing_extraction(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
     """An ignored stale upload must not overwrite the stored result."""
     client.post("/api/items", json=recipe_page(updatedAt="2026-11-05T10:00:00Z"), headers=anna)
+    run_worker(engine)
 
     stale = client.post("/api/items", json=page(updatedAt="2026-11-03T10:00:00Z"), headers=anna)
 
@@ -394,14 +535,25 @@ def test_recipe_endpoint_requires_login(client: TestClient, anna: Headers) -> No
     assert client.get(f"/api/items/{created['id']}/recipe").status_code == 401
 
 
+def test_non_ascii_values_found_exactly_as_offered(client: TestClient, anna: Headers) -> None:
+    """A tag or title with a capital umlaut, as offered by the facets, finds itself."""
+    upload(client, anna, "Ärger Soße", tags=["Äpfel"])
+    assert client.get("/api/items/facets", headers=anna).json()["tags"] == ["Äpfel"]
+    assert titles(client, anna, tag="Äpfel") == ["Ärger Soße"]
+    assert titles(client, anna, q="Ärger") == ["Ärger Soße"]
+
+
 # --------------------------------------------------------------------------- #
 # Exports
 # --------------------------------------------------------------------------- #
 
 
-def test_mealie_export_downloads_schema_org_json(client: TestClient, anna: Headers) -> None:
+def test_mealie_export_downloads_schema_org_json(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
     """The download is an attachment and carries the recipe's schema.org fields."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    run_worker(engine)
 
     response = client.get(f"/api/items/{created['id']}/export/mealie", headers=anna)
 
@@ -420,9 +572,10 @@ def test_mealie_export_downloads_schema_org_json(client: TestClient, anna: Heade
     assert body["keywords"] == "quick"
 
 
-def test_csv_export_downloads_one_row(client: TestClient, anna: Headers) -> None:
+def test_csv_export_downloads_one_row(client: TestClient, anna: Headers, engine: Engine) -> None:
     """The CSV download is an attachment with a header row and one data row."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    run_worker(engine)
 
     response = client.get(f"/api/items/{created['id']}/export/csv", headers=anna)
 
@@ -435,9 +588,12 @@ def test_csv_export_downloads_one_row(client: TestClient, anna: Headers) -> None
     assert lines[1].startswith("Tomato Soup,")
 
 
-def test_export_without_a_recipe_is_a_conflict(client: TestClient, anna: Headers) -> None:
+def test_export_without_a_recipe_is_a_conflict(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
     """An item without a successful extraction explains why it cannot be exported."""
     created = client.post("/api/items", json=page(), headers=anna).json()
+    run_worker(engine)
 
     for path in ("export/mealie", "export/csv"):
         response = client.get(f"/api/items/{created['id']}/{path}", headers=anna)
@@ -474,10 +630,11 @@ def test_export_endpoints_require_login(
 
 
 def test_push_without_mealie_configuration_is_unavailable(
-    client: TestClient, anna: Headers
+    client: TestClient, anna: Headers, engine: Engine
 ) -> None:
     """An unconfigured server answers 503 instead of trying to reach Mealie."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    run_worker(engine)
 
     response = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
 
@@ -488,6 +645,7 @@ def test_push_without_mealie_configuration_is_unavailable(
 def test_push_returns_mealies_slug(
     client: TestClient,
     anna: Headers,
+    engine: Engine,
     use_settings: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -503,6 +661,7 @@ def test_push_returns_mealies_slug(
 
     monkeypatch.setattr(items_module, "push_recipe", fake_push)
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    run_worker(engine)
 
     response = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
 
@@ -515,6 +674,7 @@ def test_push_returns_mealies_slug(
 def test_push_reports_a_mealie_failure_as_bad_gateway(
     client: TestClient,
     anna: Headers,
+    engine: Engine,
     use_settings: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -526,6 +686,7 @@ def test_push_reports_a_mealie_failure_as_bad_gateway(
 
     monkeypatch.setattr(items_module, "push_recipe", failing_push)
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    run_worker(engine)
 
     response = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
 
@@ -538,6 +699,7 @@ def test_export_of_an_outdated_stored_recipe_is_a_conflict(
 ) -> None:
     """A stored recipe that no longer fits the model is not exported as garbage."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    run_worker(engine)
     with Session(engine) as session:
         stored = session.exec(select(SavedItem)).one()
         stored.extraction_data = {"unexpected": "shape"}
@@ -548,6 +710,22 @@ def test_export_of_an_outdated_stored_recipe_is_a_conflict(
 
     assert response.status_code == 409
     assert "outdated" in response.json()["detail"]
+
+
+def test_export_accepts_a_user_edited_recipe(client: TestClient, anna: Headers) -> None:
+    """A recipe the user edited has status "done" and must be exportable like an "ok" one."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    edited = {"name": "My Soup", "ingredients": ["2 onions"], "steps": [{"text": "Boil."}]}
+    put = client.put(f"/api/items/{created['id']}/recipe", json=edited, headers=anna)
+    assert put.json()["status"] == "done"
+
+    mealie = client.get(f"/api/items/{created['id']}/export/mealie", headers=anna)
+    csv = client.get(f"/api/items/{created['id']}/export/csv", headers=anna)
+
+    assert mealie.status_code == 200
+    assert mealie.json()["name"] == "My Soup"
+    assert csv.status_code == 200
+    assert csv.text.splitlines()[1].startswith("My Soup,")
 
 
 def test_export_of_an_unknown_item_is_not_found(client: TestClient, anna: Headers) -> None:

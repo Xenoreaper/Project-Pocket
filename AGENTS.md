@@ -128,7 +128,8 @@ If the actual layout differs from this, trust the code, then point out the misma
 ## 6. Architecture principles
 
 - **Local first in the extension:** saving a page must work offline and without an account.
-  Sync to the backend is an explicit, optional step.
+  Sync to the backend is optional: it runs only while an account is connected, starts by itself
+  after a save and on a timer (setting "Sync automatically"), and never blocks or fails a save.
 - **Backend is the source of truth** for synced data and for the API contract (OpenAPI).
 - **Extraction = plugin per project type** (recipe, DIY, lyrics, …). Each plugin: tries script-based
   extraction first → LLM fallback → validates the result against a schema (Pydantic / JSON schema).

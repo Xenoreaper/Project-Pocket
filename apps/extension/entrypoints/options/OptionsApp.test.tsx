@@ -8,6 +8,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
+import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
 import { CONNECTION_KEY, getConnection } from "../../lib/connection";
 import OptionsApp from "./OptionsApp";
 
@@ -223,5 +224,26 @@ describe("settings page", () => {
 
     expect(await screen.findByLabelText(/address of your pocket server/i)).toBeInTheDocument();
     expect(await getConnection()).toBeUndefined();
+  });
+
+  it("shows the automatic sync checkbox as on by default and stores a change", async () => {
+    /** Default on; unchecking is stored for the background worker to read. */
+    render(<OptionsApp />);
+
+    const box = await screen.findByRole("checkbox", { name: /sync automatically/i });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await waitFor(async () => expect(await getAutoSync()).toBe(false));
+    expect(box).not.toBeChecked();
+  });
+
+  it("shows the stored setting when it was switched off earlier", async () => {
+    /** The checkbox reflects storage, not just its default. */
+    await setAutoSync(false);
+    render(<OptionsApp />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: /sync automatically/i })).not.toBeChecked(),
+    );
   });
 });

@@ -438,21 +438,23 @@ describe("recipe export actions", () => {
     });
   }
 
-  it("offers the actions only for successfully extracted recipes", async () => {
+  it("offers the actions only for items that have a recipe (ok or edited)", async () => {
     storePocketSession();
     installFetch({
       "GET /api/items": () =>
         json({
           items: [
             makeItem({ id: "ok", title: "Recipe", extractionStatus: "ok" }),
+            makeItem({ id: "edited", title: "Edited recipe", extractionStatus: "done" }),
             makeItem({ id: "no", title: "Not a recipe", extractionStatus: null }),
           ],
-          total: 2,
+          total: 3,
         }),
     });
     render(<App />);
 
     const recipe = (await screen.findByText("Recipe")).closest("li");
+    const edited = screen.getByText("Edited recipe").closest("li");
     const other = screen.getByText("Not a recipe").closest("li");
     expect(
       within(recipe as HTMLElement).getByRole("button", { name: "Mealie JSON" }),
@@ -461,7 +463,13 @@ describe("recipe export actions", () => {
     expect(
       within(recipe as HTMLElement).getByRole("button", { name: "Send to Mealie" }),
     ).toBeVisible();
-    expect(within(other as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
+    // A recipe the user edited has status "done" and is exportable too.
+    expect(within(edited as HTMLElement).getByRole("button", { name: "CSV" })).toBeVisible();
+    // The "Details" button (#10) stays; only the export buttons are missing.
+    expect(within(other as HTMLElement).queryByRole("button", { name: "CSV" })).toBeNull();
+    expect(
+      within(other as HTMLElement).queryByRole("button", { name: "Send to Mealie" }),
+    ).toBeNull();
   });
 
   it("downloads the Mealie JSON with the server's file name", async () => {

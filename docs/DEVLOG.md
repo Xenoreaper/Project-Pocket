@@ -10,23 +10,29 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 features done (open: docs #4, Keycloak in Firefox #5); M3 extraction done;
-  M5 export started with recipes (Mealie JSON/CSV, manual push).
-- **Works:** saving pages, tag filter and sorting in the popup (Chromium + Firefox); backend with
-  local, Keycloak and LDAP login; recipe extraction from JSON-LD; web app with login, list and
-  recipe export actions; deployment on the home server; agent harness with pull-request workflow
-  (`docs/HARNESS.md`).
-- **Next:** M4 recipe detail/edit view (#9) and filters (#8); whole-item CSV; shopping lists;
-  LLM fallback (#7); docs (#4); Keycloak in Firefox (#5).
-- **Open checks:** the home server still runs the pre-#28 code; the Keycloak login in Firefox; the
-  new Mealie push against a real Mealie instance.
+- **Milestone:** M2 done except the Keycloak login in Firefox (#5); M3 and M4 under way; M5 export
+  started with recipes (Mealie JSON/CSV, manual push; #12, #13).
+- **Works:** saving pages, tag filter, sorting and category management in the popup (Chromium +
+  Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
+  from JSON-LD with an optional LLM fallback, running in a background worker; web app with login,
+  list, detail view with recipe, search, filters and sorting; editing of recipes, tags and note
+  (#10); recipe export (Mealie JSON, CSV, "Send to Mealie") for recipes with status `ok` or `done`;
+  deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
+- **Next:** review and merge the export pull request (`Export-and-Mealie`, already merged with `hse/main`); whole-item
+  CSV and shopping lists (#14); update the home server (it runs the pre-#28 code).
+- **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
+  badges (#42, #43) in a real browser, also at phone width; background extraction on the real
+  server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge and the
+  discard question (#10) in a real browser; the export buttons together with the badges at phone
+  width; the Mealie push against a real Mealie instance.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
 
 ### 2026-12-08: Mealie and CSV export of a recipe (M5)
 
-- New ADR 0005. One extracted recipe can be exported as **schema.org/Recipe JSON** (Mealie's importer
+- New ADR 0007 (numbered 0005 on the branch; renumbered when merging `hse/main`).
+  One extracted recipe can be exported as **schema.org/Recipe JSON** (Mealie's importer
   accepts it via `POST /api/recipes/create/html-or-json`) and as **CSV with one row per recipe**.
   Both downloads are owner-only; an item without a successful extraction answers 409.
 - New **manual Mealie push**: `POST /api/items/{id}/export/mealie` sends the same JSON to the
@@ -40,14 +46,93 @@ coding agent, following `AGENTS.md`.
   `apps/web/src/{pocketApi.ts,download.ts,ItemList.tsx}`, tests in
   `backend/tests/{test_exporters,test_items,test_config}.py`, `packages/shared/src/api.test.ts`,
   `apps/web/src/App.test.tsx`.
-- Verified: `uv run pytest` 190 passed, `uv run ruff check .` and `ruff format --check .` clean;
-  contract regenerated and checked. TypeScript checks ran with a temporary Node 22 + pnpm toolchain
-  (the host has none): Prettier, ESLint, `tsc`, Vitest (shared 56, web 43, extension 180 tests),
-  coverage thresholds and both builds (Chrome extension + web, Firefox extension) are green.
-  **Not verified:** the real Mealie import (no instance); the HTTP client is tested with
-  `httpx.MockTransport`. `make verify`, the issue and the pull request could not be run here because
-  `docker`, `gh` and the `hse` remote are missing.
+- Verified (before the merge): pytest, Ruff, Prettier, ESLint, `tsc`, Vitest and builds green on a
+  temporary toolchain. **Not verified:** the real Mealie import (no instance); the HTTP client is
+  tested with `httpx.MockTransport`.
+- Verified after merging `hse/main`: `make contract-update` and `make verify` green (backend 277
+  tests, coverage 96.7 %; Vitest shared 65, web 108, extension 205; Chrome and Firefox builds).
 - Next: M4 recipe view for a better export placement; whole-item CSV; optional bulk export.
+- Merge with `hse/main` (background extraction #43, recipe editing #10, badges #42): the export
+  code now uses main's `_owned_item` helper; `_recipe_for_export` accepts status `ok` and `done`, so
+  an edited recipe can be exported (new test); the export buttons show for both statuses; the export
+  endpoint tests run the extraction worker after the upload (`run_worker`), because the upload no
+  longer extracts.
+
+### 2026-12-08: edit recipes, tags and note (#10)
+
+- Why: extraction is often imperfect; M4 needs edits that later extractions do not overwrite. Design
+  agreed in the issue; reasoning in ADR 0009. Builds on #43 (branch `feat/43-background-extraction`).
+- Backend: `PUT /api/items/{id}/recipe` stores the edited `Recipe` (validated by the model and
+  `clean_manual_recipe`), sets status `done` and `source` `manual`. `PATCH /api/items/{id}` edits tags and
+  note (and sets `updated_at`, so an older upload cannot overwrite it). Both owner only. No migration.
+- Protection of "done": `_copy_payload` keeps recipe and status on a newer upload; the worker only takes
+  "pending" and writes only if still pending; `POST /extract` answers 409 unless `?discard_edit=true`.
+- Web: "Edit" form (`ItemEditor.tsx`), "Confirmed" green badge, inline question before discarding an
+  edit, hand-written recipe for a failed page. `apiErrorMessage` now names the field of a 422 list.
+- Verified: `make verify` green (backend 96.6 % coverage, Vitest for shared and web). New tests in
+  `backend/tests/test_edit.py` and `apps/web/src/ItemEditor.test.tsx`.
+- Not verified: the form and the badge in a real browser (Chrome, Firefox, phone width); the pull
+  request lists the manual steps.
+- Next: merge #43 first, then this; expect conflicts with the export branch in `items.py`, `api.ts`
+  and the contract file.
+
+### 2026-12-08: extraction in the background (#43)
+
+- Why: `POST /api/items` ran the extraction itself, so every LLM fallback blocked the upload (syncing
+  15 pages took minutes); a failed LLM request was never retried; pages synced before extraction
+  existed were never extracted. Architecture change, approved by the humans; see ADR 0008.
+- Upload: stores the page with `extraction_status = "pending"` and answers at once (categories without
+  a plugin: `not_applicable` directly). No extraction code runs in the request any more.
+- Worker (`backend/app/extraction/worker.py`): a daemon thread started by the app's lifespan. It polls
+  the database, takes the oldest due pending item and runs `run_extraction`. The queue is the database,
+  so a restart loses nothing (the reason against FastAPI `BackgroundTasks`). The result is written with
+  a conditional UPDATE (same `updated_at`, still pending): if the user synced a newer version meanwhile,
+  the stale result is dropped and the new version is extracted next.
+- Retries: a provider error is now a `RetryableExtractionError` and sets `retryable` on the outcome. Up
+  to 3 attempts in total, delay 30 s then 60 s, state in two new nullable columns (migration 0004,
+  additive). "No recipe" and invalid answers are final.
+- Backfill: items with status NULL are queued once when the worker starts. New endpoint
+  `POST /api/items/{id}/extract` (owner only, 404 otherwise) queues one item again.
+- Settings: `POCKET_EXTRACTION_WORKER_ENABLED`, `POCKET_EXTRACTION_POLL_SECONDS`,
+  `POCKET_EXTRACTION_RETRY_BASE_SECONDS` (new lines for `.env.example` are in the pull request).
+- API contract: new status value `pending`, new endpoint; `api-contract.json`, `api.ts` and its tests
+  updated. Web app: blue "Extracting…" badge in list and detail, "Check again" while pending and a
+  "Try again" button for failed items.
+- Depends on PR #45 (#42, status badge): this branch starts from that branch.
+- Verified: `make verify` green (backend 220 tests, coverage 96 %; shared and web tests green). Tests use
+  a fake provider and call `process_pending_once` directly; one test runs the real thread with a short
+  bounded wait. Not verified: behaviour on the real server and in a real browser (open manual checks).
+
+### 2026-12-08: extraction status badge in the web app (#42)
+
+- Why: in a test with 15 pages, 6 extractions failed and the web app showed nothing about it.
+- Detail view: badge top right of the header. Red "No recipe" with the API's `error` text, yellow
+  "Incomplete recipe" with a list (no instructions, no ingredients, some ingredients without an
+  amount), grey "Not extracted yet" with a hint (status null), subtle green "Complete". A small
+  label says "Extracted by AI" (source `llm`) or "From page data" (source `script`).
+- List view: red "No recipe" for `failed`, grey "Not extracted yet" for null, nothing otherwise.
+- The amount heuristic is `hasAmount()` in `itemFormat.ts`: a digit or a unicode fraction counts as
+  an amount. "A pinch of salt" is therefore reported as missing; accepted as a heuristic.
+- Web app only; no API or contract change. Badges are text, so they do not rely on colour.
+- Verified: `make verify` green (web 77 tests, coverage limits met). Not verified: the look in a real
+  browser and at phone width (open manual check).
+
+### 2026-12-08: four features by parallel agents, M2 documentation (#4)
+
+- Four Sonnet agents, each in its own worktree through the `/task` loop: #34 logout fix, #9 recipe
+  detail view in the web app, #8 server-side search, filters and sorting (built on #9), #7 LLM
+  fallback for extraction. Each ran `make verify` and the reviewer subagent. #34, #9 and #8 were
+  pushed, approved and merged (PRs #35–#37); #7 has not been pushed yet.
+- Logout: `disconnect()` now forgets the login locally first and notifies the server in the
+  background with a 5 s timeout.
+- #8 filters on the server (`q`, `category`, `tag`, `sort`, plus `GET /api/items/facets`) so paging
+  and totals stay correct; case folding is ASCII only, like SQLite's `lower()`.
+- Wrote ADR 0006 (accounts, login providers, sync) and brought `docs/ARCHITECTURE.md` (components,
+  API table, key decisions) and `docs/PROGRESS.md` up to date.
+- Checked for overlap with the teammate's export work: nothing of it is on GitHub yet (no branch, no
+  PR, issue #12 unassigned). The risk is in `packages/shared/src/api.ts`, `api-contract.json` and
+  `backend/app/api/items.py`; exports belong in `backend/app/exporters/`.
+- Not verified: web detail view and filters in a real browser.
 
 ### 2026-12-01: three features by parallel agents; red main after merging
 

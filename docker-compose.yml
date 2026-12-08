@@ -49,6 +49,20 @@ services:
       POCKET_MEALIE_URL: ${POCKET_MEALIE_URL:-}
       # SECRET: Mealie API token, set in .env only.
       POCKET_MEALIE_TOKEN: ${POCKET_MEALIE_TOKEN:-}
+      # Optional LLM fallback for extraction; off while POCKET_LLM_PROVIDER is
+      # empty. The page text is sent to POCKET_LLM_BASE_URL. See README, "LLM fallback".
+      POCKET_LLM_PROVIDER: ${POCKET_LLM_PROVIDER:-}
+      POCKET_LLM_BASE_URL: ${POCKET_LLM_BASE_URL:-}
+      POCKET_LLM_MODEL: ${POCKET_LLM_MODEL:-}
+      # SECRET: API key of the LLM host, set in .env only.
+      POCKET_LLM_API_KEY: ${POCKET_LLM_API_KEY:-}
+      # No value: passed on only if set, otherwise config.py's default (60) applies.
+      POCKET_LLM_TIMEOUT_SECONDS:
+      # Background extraction worker (README, "Extraction runs in the background").
+      # No value: passed on only if set, otherwise config.py's defaults apply.
+      POCKET_EXTRACTION_WORKER_ENABLED:
+      POCKET_EXTRACTION_POLL_SECONDS:
+      POCKET_EXTRACTION_RETRY_BASE_SECONDS:
     ports:
       # Handy for API docs (http://localhost:8000/docs) and for the extension.
       - "${BACKEND_PORT:-8000}:8000"

@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AuthConfig } from "@project-pocket/shared/api";
 import { browser } from "wxt/browser";
+import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
 import { extensionOrigin } from "../../lib/keycloak";
 import {
   CONNECTION_KEY,
@@ -73,6 +74,8 @@ export default function OptionsApp() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The "Sync automatically" setting; shown as on until the stored value is read.
+  const [autoSync, setAutoSyncState] = useState(true);
 
   /** Read the stored connection again. */
   const loadConnection = useCallback(async (): Promise<void> => {
@@ -97,6 +100,22 @@ export default function OptionsApp() {
     browser.storage.onChanged.addListener(onChanged);
     return () => browser.storage.onChanged.removeListener(onChanged);
   }, [loadConnection]);
+
+  // Load the automatic-sync setting once.
+  useEffect(() => {
+    void getAutoSync().then(setAutoSyncState, () => undefined);
+  }, []);
+
+  /** Store the checkbox value; the background worker reads it before each automatic sync. */
+  async function handleAutoSyncChange(enabled: boolean): Promise<void> {
+    setAutoSyncState(enabled);
+    try {
+      await setAutoSync(enabled);
+    } catch (saveError) {
+      setAutoSyncState(!enabled);
+      setError(errorMessage(saveError));
+    }
+  }
 
   /** Step 1: check the address and ask the server for its login options. */
   async function handleCheckServer(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -171,7 +190,7 @@ export default function OptionsApp() {
     }
   }
 
-  /** Log out. Saved pages stay in the extension. */
+  /** Log out. `disconnect` forgets the login locally and does not wait for the server. */
   async function handleDisconnect(): Promise<void> {
     setError(null);
     setBusy(true);
@@ -256,7 +275,8 @@ export default function OptionsApp() {
                 <p className="form-hint">
                   The Keycloak client <code>{server.config.oidc.clientId}</code> must allow the
                   redirect URI <code>{redirectAddress}*</code> and the web origin{" "}
-                  <code>{extensionOrigin()}</code>.
+                  <code>{extensionOrigin()}</code> (or have Web origins set to <code>*</code>, as
+                  the realm files of this project do).
                 </p>
               )}
             </>
@@ -310,6 +330,22 @@ export default function OptionsApp() {
           </form>
         </section>
       )}
+
+      <section aria-labelledby="auto-sync-title">
+        <h2 id="auto-sync-title">Sync</h2>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={autoSync}
+            onChange={(event) => void handleAutoSyncChange(event.target.checked)}
+          />{" "}
+          Sync automatically
+        </label>
+        <p className="form-hint">
+          While connected, saved or changed pages are uploaded a few seconds later and every 15
+          minutes. Saving never waits for the server. Does nothing without a connection.
+        </p>
+      </section>
     </main>
   );
 }

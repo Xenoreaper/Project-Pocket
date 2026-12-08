@@ -17,8 +17,11 @@ import {
   API_ROUTES,
   type ApiUser,
   type AuthConfig,
+  type CategoryFacet,
   type Credentials,
+  type ItemFacets,
   type ItemListResponse,
+  type ItemUpdate,
   type LoginResponse,
   type MealiePushResponse,
   type OidcConfig,
@@ -84,6 +87,8 @@ const syncedItemKeys: KeysOf<SyncedItem> = {
   syncedAt: true,
   extractionStatus: true,
 };
+const categoryFacetKeys: KeysOf<CategoryFacet> = { id: true, label: true };
+const itemFacetsKeys: KeysOf<ItemFacets> = { categories: true, tags: true };
 const recipeStepKeys: KeysOf<RecipeStep> = { text: true, section: true };
 const recipeKeys: KeysOf<Recipe> = {
   name: true,
@@ -95,7 +100,9 @@ const recipeKeys: KeysOf<Recipe> = {
   prepTime: true,
   cookTime: true,
   totalTime: true,
+  source: true,
 };
+const itemUpdateKeys: KeysOf<Required<ItemUpdate>> = { tags: true, note: true };
 const recipeResponseKeys: KeysOf<RecipeResponse> = { status: true, recipe: true, error: true };
 const mealiePushKeys: KeysOf<MealiePushResponse> = { slug: true };
 
@@ -111,10 +118,13 @@ const PAIRS: [typeName: string, keys: Record<string, true>, backendSchema: strin
   ["PageSnapshot", snapshotKeys, "SnapshotPayload"],
   ["SyncedItem", syncedItemKeys, "ItemResponse"],
   ["ItemListResponse", itemListKeys, "ItemListResponse"],
+  ["CategoryFacet", categoryFacetKeys, "CategoryFacet"],
+  ["ItemFacets", itemFacetsKeys, "FacetsResponse"],
   ["RecipeStep", recipeStepKeys, "RecipeStep"],
   ["Recipe", recipeKeys, "Recipe"],
   ["RecipeResponse", recipeResponseKeys, "RecipeResponse"],
   ["MealiePushResponse", mealiePushKeys, "MealiePushResponse"],
+  ["ItemUpdate", itemUpdateKeys, "ItemUpdate"],
 ];
 
 /** The contract's schemas, typed loosely so a name can be looked up by string. */

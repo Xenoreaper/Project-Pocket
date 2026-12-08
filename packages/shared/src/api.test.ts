@@ -9,8 +9,11 @@ import {
   apiErrorMessage,
   csvExportRoute,
   isAuthConfig,
+  isItemFacets,
   isItemListResponse,
+  extractRoute,
   isMealiePushResponse,
+  itemRoute,
   isRecipeResponse,
   mealieExportRoute,
   recipeRoute,
@@ -132,12 +135,29 @@ describe("isRecipeResponse / recipeRoute", () => {
     prepTime: null,
     cookTime: "PT10M",
     totalTime: null,
+    source: "script",
   };
 
   it("accepts an ok, a failed and a not-extracted response", () => {
     expect(isRecipeResponse({ status: "ok", recipe, error: null })).toBe(true);
     expect(isRecipeResponse({ status: "failed", recipe: null, error: "No Recipe." })).toBe(true);
     expect(isRecipeResponse({ status: null, recipe: null, error: null })).toBe(true);
+  });
+
+  it("accepts a pending response (extraction still running)", () => {
+    expect(isRecipeResponse({ status: "pending", recipe: null, error: null })).toBe(true);
+  });
+
+  it("accepts a done response with a manual recipe", () => {
+    const manual = { ...recipe, source: "manual" };
+
+    expect(isRecipeResponse({ status: "done", recipe: manual, error: null })).toBe(true);
+  });
+
+  it("rejects an unknown recipe source", () => {
+    const odd = { ...recipe, source: "magic" };
+
+    expect(isRecipeResponse({ status: "ok", recipe: odd, error: null })).toBe(false);
   });
 
   it("rejects a recipe with a broken step", () => {
@@ -148,8 +168,15 @@ describe("isRecipeResponse / recipeRoute", () => {
 
   it("fills the item ID into the route", () => {
     expect(recipeRoute("a b")).toBe("/api/items/a%20b/recipe");
+    expect(extractRoute("a b")).toBe("/api/items/a%20b/extract");
+    expect(itemRoute("a b")).toBe("/api/items/a%20b");
     expect(mealieExportRoute("a b")).toBe("/api/items/a%20b/export/mealie");
     expect(csvExportRoute("a b")).toBe("/api/items/a%20b/export/csv");
+  });
+
+  it("adds discard_edit only when the user confirmed it", () => {
+    expect(extractRoute("x", true)).toBe("/api/items/x/extract?discard_edit=true");
+    expect(extractRoute("x", false)).toBe("/api/items/x/extract");
   });
 });
 
@@ -224,7 +251,24 @@ describe("apiErrorMessage", () => {
     );
   });
 
+  it("names the field of a validation error", () => {
+    const body = { detail: [{ loc: ["body", "recipeYield"], msg: "Input should be a string" }] };
+
+    expect(apiErrorMessage(422, body)).toBe("Invalid input: recipeYield: Input should be a string");
+  });
+
   it("falls back to the status code", () => {
     expect(apiErrorMessage(502, undefined)).toBe("The server answered with HTTP 502.");
+  });
+});
+
+describe("isItemFacets", () => {
+  it("accepts categories and tags, rejects other shapes", () => {
+    const facets = { categories: [{ id: "recipes", label: "Recipes" }], tags: ["dinner"] };
+    expect(isItemFacets(facets)).toBe(true);
+    expect(isItemFacets({ categories: [], tags: [] })).toBe(true);
+    expect(isItemFacets({ categories: [{ id: "recipes" }], tags: [] })).toBe(false);
+    expect(isItemFacets({ categories: [], tags: [1] })).toBe(false);
+    expect(isItemFacets(null)).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-# ADR 0005 — Mealie and CSV export of a recipe
+# ADR 0007 — Mealie and CSV export of a recipe
 
 - **Status:** accepted
 - **Date:** 2026-12-08

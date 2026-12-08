@@ -22,6 +22,12 @@
       "get",
       "post"
     ],
+    "/api/items/facets": [
+      "get"
+    ],
+    "/api/items/{item_id}": [
+      "patch"
+    ],
     "/api/items/{item_id}/export/csv": [
       "get"
     ],
@@ -29,8 +35,12 @@
       "get",
       "post"
     ],
+    "/api/items/{item_id}/extract": [
+      "post"
+    ],
     "/api/items/{item_id}/recipe": [
-      "get"
+      "get",
+      "put"
     ]
   },
   "schemas": {
@@ -44,6 +54,26 @@
         "oidc",
         "provider",
         "registrationEnabled"
+      ]
+    },
+    "CategoryFacet": {
+      "properties": [
+        "id",
+        "label"
+      ],
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "FacetsResponse": {
+      "properties": [
+        "categories",
+        "tags"
+      ],
+      "required": [
+        "categories",
+        "tags"
       ]
     },
     "HealthResponse": {
@@ -131,6 +161,13 @@
         "url"
       ]
     },
+    "ItemUpdate": {
+      "properties": [
+        "note",
+        "tags"
+      ],
+      "required": []
+    },
     "LoginRequest": {
       "properties": [
         "password",
@@ -180,6 +217,7 @@
         "name",
         "prepTime",
         "recipeYield",
+        "source",
         "steps",
         "totalTime"
       ],
