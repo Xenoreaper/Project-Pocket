@@ -7,9 +7,12 @@
 import { describe, expect, it } from "vitest";
 import {
   apiErrorMessage,
+  csvExportRoute,
   isAuthConfig,
   isItemListResponse,
+  isMealiePushResponse,
   isRecipeResponse,
+  mealieExportRoute,
   recipeRoute,
   isLoginResponse,
   isSyncedItem,
@@ -145,6 +148,17 @@ describe("isRecipeResponse / recipeRoute", () => {
 
   it("fills the item ID into the route", () => {
     expect(recipeRoute("a b")).toBe("/api/items/a%20b/recipe");
+    expect(mealieExportRoute("a b")).toBe("/api/items/a%20b/export/mealie");
+    expect(csvExportRoute("a b")).toBe("/api/items/a%20b/export/csv");
+  });
+});
+
+describe("isMealiePushResponse", () => {
+  it("accepts a slug and rejects an empty or missing one", () => {
+    expect(isMealiePushResponse({ slug: "tomato-soup" })).toBe(true);
+    expect(isMealiePushResponse({ slug: "" })).toBe(false);
+    expect(isMealiePushResponse({ slug: 42 })).toBe(false);
+    expect(isMealiePushResponse(null)).toBe(false);
   });
 });
 

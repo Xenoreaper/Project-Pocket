@@ -210,3 +210,23 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
 }
+
+/* Export actions of one recipe: small buttons that wrap on narrow screens. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.actions button {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+/* Feedback below the buttons; the card already spaces its paragraphs. */
+.item .actions + p {
+  margin-top: 8px;
+  margin-bottom: 0;
+  font-size: 14px;
+}

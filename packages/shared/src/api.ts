@@ -24,13 +24,33 @@ export const API_ROUTES = {
   logout: "/api/auth/logout",
   me: "/api/auth/me",
   items: "/api/items",
-  // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
+  // `{item_id}` is a placeholder; use the helpers below to fill it in.
   itemRecipe: "/api/items/{item_id}/recipe",
+  itemMealieExport: "/api/items/{item_id}/export/mealie",
+  itemCsvExport: "/api/items/{item_id}/export/csv",
 } as const;
+
+/** Fill the `{item_id}` placeholder of a route for one item. */
+function itemRoute(template: string, itemId: string): string {
+  return template.replace("{item_id}", encodeURIComponent(itemId));
+}
 
 /** Path of `GET /api/items/{id}/recipe` for one item. */
 export function recipeRoute(itemId: string): string {
-  return API_ROUTES.itemRecipe.replace("{item_id}", encodeURIComponent(itemId));
+  return itemRoute(API_ROUTES.itemRecipe, itemId);
+}
+
+/**
+ * Path of the Mealie export of one item: `GET` downloads the schema.org JSON,
+ * `POST` sends the recipe to the Mealie instance configured on the server.
+ */
+export function mealieExportRoute(itemId: string): string {
+  return itemRoute(API_ROUTES.itemMealieExport, itemId);
+}
+
+/** Path of `GET /api/items/{id}/export/csv` for one item. */
+export function csvExportRoute(itemId: string): string {
+  return itemRoute(API_ROUTES.itemCsvExport, itemId);
 }
 
 /** Prefix of tokens from a local login. Keycloak tokens are JWTs without it. */
@@ -149,8 +169,7 @@ export interface Recipe {
   totalTime: string | null;
 }
 
-/**
- * Response of `GET /api/items/{id}/recipe`. `status` is "ok", "failed" or
+/** Response of `GET /api/items/{id}/recipe`. `status` is "ok", "failed" or
  * "not_applicable" (null if the item was never extracted); `recipe` is set only
  * for "ok" and `error` only for "failed".
  */
@@ -158,6 +177,12 @@ export interface RecipeResponse {
   status: string | null;
   recipe: Recipe | null;
   error: string | null;
+}
+
+/** Response of `POST /api/items/{id}/export/mealie`: the recipe Mealie created. */
+export interface MealiePushResponse {
+  /** Mealie's URL slug of the new recipe, e.g. "tomato-soup". */
+  slug: string;
 }
 
 /** Response of `GET /api/items`: one page of results plus the total count. */
@@ -292,6 +317,11 @@ export function isRecipeResponse(value: unknown): value is RecipeResponse {
     isNullableString(value.error) &&
     (value.recipe === null || isRecipe(value.recipe))
   );
+}
+
+/** Type guard for `POST /api/items/{id}/export/mealie`. */
+export function isMealiePushResponse(value: unknown): value is MealiePushResponse {
+  return isRecord(value) && typeof value.slug === "string" && value.slug.length > 0;
 }
 
 /** Type guard for `GET /api/items`. */

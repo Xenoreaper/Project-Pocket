@@ -7,7 +7,14 @@
  */
 import type { SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
-import { AuthExpiredError, fetchItems } from "./pocketApi";
+import { saveBlob } from "./download";
+import {
+  AuthExpiredError,
+  downloadMealieExport,
+  downloadRecipeCsv,
+  fetchItems,
+  sendRecipeToMealie,
+} from "./pocketApi";
 
 /** How many items one page shows. */
 export const PAGE_SIZE = 20;
@@ -24,6 +31,25 @@ type ListState =
   | { status: "loading" }
   | { status: "ok"; items: SyncedItem[]; total: number }
   | { status: "error"; message: string };
+
+/** Which export action is running, so its button can show a busy label. */
+type ExportAction = "json" | "csv" | "push";
+
+/** The export that is currently running, if any. */
+interface RunningExport {
+  itemId: string;
+  action: ExportAction;
+}
+
+/** One line of feedback below an item, after an export action. */
+interface ActionNotice {
+  itemId: string;
+  message: string;
+  isError: boolean;
+}
+
+/** Default message if something other than an Error was thrown. */
+const UNKNOWN_EXPORT_ERROR = "The export failed.";
 
 /**
  * Only http(s) addresses become links. A saved page's URL comes from outside,
@@ -60,6 +86,10 @@ export default function ItemList({ getToken, onExpired }: ItemListProps) {
   const [state, setState] = useState<ListState>({ status: "loading" });
   // Incrementing this re-runs the effect: the Retry button.
   const [attempt, setAttempt] = useState(0);
+  // The running export, if any. All export buttons are disabled meanwhile, so a
+  // double click cannot send the same recipe to Mealie twice.
+  const [running, setRunning] = useState<RunningExport | null>(null);
+  const [notice, setNotice] = useState<ActionNotice | null>(null);
 
   useEffect(() => {
     // `cancelled` drops the answer of an outdated request (fast paging, unmount).
@@ -102,6 +132,48 @@ export default function ItemList({ getToken, onExpired }: ItemListProps) {
     setAttempt((value) => value + 1);
   }
 
+  /**
+   * Run one export action for an item and report the result.
+   *
+   * Downloads save a file; the push shows the slug Mealie assigned. A 401 ends
+   * the session like everywhere else (the parent shows the login screen).
+   */
+  async function runExport(item: SyncedItem, action: ExportAction) {
+    setRunning({ itemId: item.id, action });
+    setNotice(null);
+    try {
+      const token = await getToken();
+      if (action === "json") {
+        const file = await downloadMealieExport(token, item.id);
+        saveBlob(file.blob, file.filename);
+        setNotice({ itemId: item.id, message: "Mealie JSON downloaded.", isError: false });
+      } else if (action === "csv") {
+        const file = await downloadRecipeCsv(token, item.id);
+        saveBlob(file.blob, file.filename);
+        setNotice({ itemId: item.id, message: "CSV downloaded.", isError: false });
+      } else {
+        const result = await sendRecipeToMealie(token, item.id);
+        setNotice({
+          itemId: item.id,
+          message: `Saved to Mealie as "${result.slug}".`,
+          isError: false,
+        });
+      }
+    } catch (error) {
+      if (error instanceof AuthExpiredError) {
+        onExpired(error.message);
+        return;
+      }
+      setNotice({
+        itemId: item.id,
+        message: error instanceof Error ? error.message : UNKNOWN_EXPORT_ERROR,
+        isError: true,
+      });
+    } finally {
+      setRunning(null);
+    }
+  }
+
   if (state.status === "loading") {
     return <p className="muted">Loading your pages…</p>;
   }
@@ -134,6 +206,13 @@ export default function ItemList({ getToken, onExpired }: ItemListProps) {
       <ul className="items">
         {items.map((item) => {
           const href = safeHref(item.url);
+          // Only a successfully extracted recipe can be exported; the backend
+          // answers 409 for the others, so the buttons are hidden instead.
+          const canExport = item.extractionStatus === "ok";
+          const itemNotice = notice?.itemId === item.id ? notice : null;
+          // Every action waits while one runs, but only the active button says so.
+          const isBusy = running !== null;
+          const activeAction = running?.itemId === item.id ? running.action : null;
           return (
             <li key={item.id} className="card item">
               <h3>
@@ -156,6 +235,42 @@ export default function ItemList({ getToken, onExpired }: ItemListProps) {
                   </li>
                 ))}
               </ul>
+              {canExport && (
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={isBusy}
+                    onClick={() => void runExport(item, "json")}
+                  >
+                    {activeAction === "json" ? "Downloading…" : "Mealie JSON"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={isBusy}
+                    onClick={() => void runExport(item, "csv")}
+                  >
+                    {activeAction === "csv" ? "Downloading…" : "CSV"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={isBusy}
+                    onClick={() => void runExport(item, "push")}
+                  >
+                    {activeAction === "push" ? "Sending…" : "Send to Mealie"}
+                  </button>
+                </div>
+              )}
+              {itemNotice && (
+                <p
+                  className={itemNotice.isError ? "error" : "muted"}
+                  role={itemNotice.isError ? "alert" : "status"}
+                >
+                  {itemNotice.message}
+                </p>
+              )}
             </li>
           );
         })}
