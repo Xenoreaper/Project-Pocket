@@ -43,6 +43,11 @@ type ListState =
   | { status: "ok"; items: SyncedItem[]; total: number }
   | { status: "error"; message: string };
 
+/** Does this item get a status badge? Only failed (red) and never extracted (grey) do. */
+function showsBadge(item: SyncedItem): boolean {
+  return item.extractionStatus === "failed" || item.extractionStatus === null;
+}
+
 /** Paged list of synced pages. */
 export default function ItemList({
   getToken,
@@ -178,7 +183,14 @@ export default function ItemList({
           {items.map((item) => {
             const href = safeHref(item.url);
             return (
-              <li key={item.id} className="card item">
+              <li key={item.id} className={`card item${showsBadge(item) ? " has-badge" : ""}`}>
+                {/* "ok" and "not_applicable" show nothing; only problems are flagged. */}
+                {item.extractionStatus === "failed" && (
+                  <span className="status-badge status-red item-badge">No recipe</span>
+                )}
+                {item.extractionStatus === null && (
+                  <span className="status-badge status-grey item-badge">Not extracted yet</span>
+                )}
                 <h3>
                   {href ? (
                     <a href={href} target="_blank" rel="noopener noreferrer">

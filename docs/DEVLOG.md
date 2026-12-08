@@ -17,10 +17,25 @@ coding agent, following `AGENTS.md`.
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
 - **Next:** LLM fallback (#7, built on its branch, not yet a pull request); exports by the
   teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
-- **Open checks:** the Keycloak login in Firefox; web detail and filters in a real browser.
+- **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
+  badges (#42) in a real browser, also at phone width.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: extraction status badge in the web app (#42)
+
+- Why: in a test with 15 pages, 6 extractions failed and the web app showed nothing about it.
+- Detail view: badge top right of the header. Red "No recipe" with the API's `error` text, yellow
+  "Incomplete recipe" with a list (no instructions, no ingredients, some ingredients without an
+  amount), grey "Not extracted yet" with a hint (status null), subtle green "Complete". A small
+  label says "Extracted by AI" (source `llm`) or "From page data" (source `script`).
+- List view: red "No recipe" for `failed`, grey "Not extracted yet" for null, nothing otherwise.
+- The amount heuristic is `hasAmount()` in `itemFormat.ts`: a digit or a unicode fraction counts as
+  an amount. "A pinch of salt" is therefore reported as missing; accepted as a heuristic.
+- Web app only; no API or contract change. Badges are text, so they do not rely on colour.
+- Verified: `make verify` green (web 77 tests, coverage limits met). Not verified: the look in a real
+  browser and at phone width (open manual check).
 
 ### 2026-12-08: four features by parallel agents, M2 documentation (#4)
 
