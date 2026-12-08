@@ -297,15 +297,16 @@ CSV is an **export format only**, never the storage format.
 
 The backend owns the contract. FastAPI generates OpenAPI docs automatically at `/docs`.
 
-| Endpoint                             | Status  | Purpose                                    |
-| ------------------------------------ | ------- | ------------------------------------------ |
-| `GET /api/health`                    | built   | Liveness + version, used by Docker/web app |
-| `POST /api/items`                    | built   | Sync a saved item; runs extraction         |
-| `GET /api/items`                     | built   | List the current user's items (paged)      |
-| `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)    |
-| `POST /api/items/{id}/extract`       | planned | Run extraction explicitly                  |
-| `GET /api/items/export.csv`          | planned | CSV export                                 |
-| `POST /api/items/{id}/export/mealie` | planned | Push a recipe to Mealie                    |
+| Endpoint                             | Status  | Purpose                                                      |
+| ------------------------------------ | ------- | ------------------------------------------------------------ |
+| `GET /api/health`                    | built   | Liveness + version, used by Docker/web app                   |
+| `POST /api/items`                    | built   | Sync a saved item; runs extraction                           |
+| `GET /api/items`                     | built   | List the user's items: paged, `q`, `category`, `tag`, `sort` |
+| `GET /api/items/facets`              | built   | Categories and tags in use (filter selects)                  |
+| `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)                      |
+| `POST /api/items/{id}/extract`       | planned | Run extraction explicitly                                    |
+| `GET /api/items/export.csv`          | planned | CSV export                                                   |
+| `POST /api/items/{id}/export/mealie` | planned | Push a recipe to Mealie                                      |
 
 ## Key design decisions
 
