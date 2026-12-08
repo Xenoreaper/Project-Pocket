@@ -28,6 +28,7 @@ function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
     prepTime: "PT10M",
     cookTime: "PT1H30M",
     totalTime: "PT1H40M",
+    source: "script",
     ...overrides,
   };
 }
