@@ -7,6 +7,9 @@ factory instead of configuring a global app makes tests independent: each test
 can create a fresh app with different settings.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,6 +17,29 @@ from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.items import router as items_router
 from app.config import get_settings
+from app.db import engine
+from app.extraction.worker import ExtractionWorker
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """
+    Start the extraction worker with the app and stop it on shutdown.
+
+    FastAPI runs the code before `yield` once at startup and the code after it at
+    shutdown. Tests that use `TestClient(app)` without a `with` block never run it,
+    so they get no background thread.
+    """
+    settings = get_settings()
+    worker: ExtractionWorker | None = None
+    if settings.extraction_worker_enabled:
+        worker = ExtractionWorker(engine, settings.extraction_poll_seconds)
+        worker.start()
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.stop()
 
 
 def create_app() -> FastAPI:
@@ -29,6 +55,7 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         description="Project Pocket backend: accounts and synced pages.",
+        lifespan=lifespan,
     )
 
     # CORS lets browser code on another origin (extension, Vite dev server)

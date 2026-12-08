@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from app.api import items as items_module
 from app.api.items import MAX_ITEM_BYTES
+from app.extraction.worker import process_pending_once
 from app.models import SavedItem, User, utc_now
 
 Headers = dict[str, str]
@@ -405,7 +406,7 @@ def test_facets_require_login(client: TestClient) -> None:
     assert client.get("/api/items/facets").status_code == 401
 
 
-# --- Extraction (M3): the recipe is extracted on upload and stored -----------------
+# --- Extraction (M3): the upload queues it, the background worker extracts it ------
 
 RECIPE_LD = {
     "@type": "Recipe",
@@ -413,6 +414,13 @@ RECIPE_LD = {
     "recipeIngredient": ["1 kg tomatoes"],
     "recipeInstructions": [{"@type": "HowToStep", "text": "Simmer."}],
 }
+
+
+def run_worker(engine: Engine) -> None:
+    """Let the background worker finish everything that is due (no thread, no sleeping)."""
+    with Session(engine) as session:
+        while process_pending_once(session):
+            pass
 
 
 def recipe_page(**overrides: Any) -> dict[str, Any]:
@@ -424,10 +432,11 @@ def recipe_page(**overrides: Any) -> dict[str, Any]:
 def test_upload_extracts_and_stores_the_recipe(
     client: TestClient, anna: Headers, engine: Engine
 ) -> None:
-    """A recipe page gets status "ok", and the endpoint returns the validated recipe."""
+    """A recipe page is "pending" after the upload and "ok" after the worker ran."""
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
 
-    assert created["extractionStatus"] == "ok"
+    assert created["extractionStatus"] == "pending"
+    run_worker(engine)
     body = client.get(f"/api/items/{created['id']}/recipe", headers=anna).json()
     assert body["status"] == "ok"
     assert body["error"] is None
@@ -439,12 +448,14 @@ def test_upload_extracts_and_stores_the_recipe(
     assert stored.extraction_data["name"] == "Tomato Soup"
 
 
-def test_failed_extraction_is_stored_not_raised(client: TestClient, anna: Headers) -> None:
-    """The default test page has no usable Recipe: the upload still succeeds."""
+def test_failed_extraction_is_stored_not_raised(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """The default test page has no usable Recipe: the upload succeeds, the item fails later."""
     response = client.post("/api/items", json=page(), headers=anna)
+    run_worker(engine)
 
     assert response.status_code == 201
-    assert response.json()["extractionStatus"] == "failed"
     body = client.get(f"/api/items/{response.json()['id']}/recipe", headers=anna).json()
     assert body["status"] == "failed"
     assert body["recipe"] is None
@@ -459,24 +470,31 @@ def test_other_categories_are_not_applicable(client: TestClient, anna: Headers) 
     assert body == {"status": "not_applicable", "recipe": None, "error": None}
 
 
-def test_newer_upload_runs_extraction_again(client: TestClient, anna: Headers) -> None:
-    """A failed item becomes "ok" once a newer version has a real recipe."""
+def test_newer_upload_runs_extraction_again(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """A failed item is queued again by a newer version and becomes "ok" with a real recipe."""
     first = client.post("/api/items", json=page(), headers=anna).json()
-    assert first["extractionStatus"] == "failed"
+    run_worker(engine)
+    assert client.get(f"/api/items/{first['id']}/recipe", headers=anna).json()["status"] == "failed"
 
     second = client.post(
         "/api/items", json=recipe_page(updatedAt="2026-11-02T10:00:00Z"), headers=anna
     ).json()
+    assert second["extractionStatus"] == "pending"
+    run_worker(engine)
 
-    assert second["extractionStatus"] == "ok"
     body = client.get(f"/api/items/{first['id']}/recipe", headers=anna).json()
     assert body["recipe"]["name"] == "Tomato Soup"
     assert body["error"] is None
 
 
-def test_older_upload_keeps_the_existing_extraction(client: TestClient, anna: Headers) -> None:
+def test_older_upload_keeps_the_existing_extraction(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
     """An ignored stale upload must not overwrite the stored result."""
     client.post("/api/items", json=recipe_page(updatedAt="2026-11-05T10:00:00Z"), headers=anna)
+    run_worker(engine)
 
     stale = client.post("/api/items", json=page(updatedAt="2026-11-03T10:00:00Z"), headers=anna)
 
