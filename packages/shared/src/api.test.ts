@@ -10,6 +10,7 @@ import {
   isAuthConfig,
   isItemFacets,
   isItemListResponse,
+  extractRoute,
   isRecipeResponse,
   recipeRoute,
   isLoginResponse,
@@ -139,6 +140,10 @@ describe("isRecipeResponse / recipeRoute", () => {
     expect(isRecipeResponse({ status: null, recipe: null, error: null })).toBe(true);
   });
 
+  it("accepts a pending response (extraction still running)", () => {
+    expect(isRecipeResponse({ status: "pending", recipe: null, error: null })).toBe(true);
+  });
+
   it("rejects a recipe with a broken step", () => {
     const broken = { ...recipe, steps: [{ section: null }] };
 
@@ -147,6 +152,7 @@ describe("isRecipeResponse / recipeRoute", () => {
 
   it("fills the item ID into the route", () => {
     expect(recipeRoute("a b")).toBe("/api/items/a%20b/recipe");
+    expect(extractRoute("a b")).toBe("/api/items/a%20b/extract");
   });
 });
 

@@ -13,7 +13,9 @@ import {
   isItemFacets,
   isItemListResponse,
   isLoginResponse,
+  extractRoute,
   isRecipeResponse,
+  isSyncedItem,
   recipeRoute,
   type AuthConfig,
   type Credentials,
@@ -21,6 +23,7 @@ import {
   type ItemListResponse,
   type LoginResponse,
   type RecipeResponse,
+  type SyncedItem,
 } from "@project-pocket/shared/api";
 
 /** A request failed. `status` is 0 when the server could not be reached or answered oddly. */
@@ -203,6 +206,32 @@ export async function fetchRecipe(token: string, itemId: string): Promise<Recipe
   }
   if (!isRecipeResponse(body)) {
     throw new ApiError("The server sent an unexpected recipe.", 0);
+  }
+  return body;
+}
+
+/**
+ * `POST /api/items/{id}/extract`: queue one saved page for extraction again.
+ *
+ * The server answers at once with the item, now "pending"; the extraction runs in
+ * the background.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404 if the item is not the user's)
+ */
+export async function requestExtraction(token: string, itemId: string): Promise<SyncedItem> {
+  let body: unknown;
+  try {
+    body = await request(extractRoute(itemId), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isSyncedItem(body)) {
+    throw new ApiError("The server sent an unexpected item.", 0);
   }
   return body;
 }

@@ -296,6 +296,72 @@ describe("extraction status badge in the detail view", () => {
     expect(screen.getByText(/and sync to extract it/)).toBeInTheDocument();
   });
 
+  it("shows a blue 'Extracting…' badge while the server works on it", async () => {
+    await openDetails(() => json({ status: "pending", recipe: null, error: null }), {
+      extractionStatus: "pending",
+    });
+    expect(await screen.findByText("Extracting…")).toHaveClass("status-blue");
+    expect(screen.getByText(/being extracted in the background/)).toBeInTheDocument();
+    // A pending item is not "no recipe": no red badge and no Try again button.
+    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("'Check again' reloads the recipe once the extraction is done", async () => {
+    let answers = 0;
+    await openDetails(
+      () => {
+        answers += 1;
+        return answers === 1
+          ? json({ status: "pending", recipe: null, error: null })
+          : json({ status: "ok", recipe: makeRecipe(), error: null });
+      },
+      { extractionStatus: "pending" },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("heading", { name: "Spaghetti al Pomodoro" })).toBeVisible();
+  });
+
+  it("'Try again' queues a failed item and shows it as extracting", async () => {
+    let queued = false;
+    const fetchMock = installFetch({
+      "GET /api/items": () => json({ items: [makeItem({ extractionStatus: "failed" })], total: 1 }),
+      "GET /api/items/item-1/recipe": () =>
+        queued
+          ? json({ status: "pending", recipe: null, error: null })
+          : json({ status: "failed", recipe: null, error: "No recipe." }),
+      "POST /api/items/item-1/extract": () => {
+        queued = true;
+        return json(makeItem({ extractionStatus: "pending" }));
+      },
+    });
+    storePocketSession();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Pasta" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Extracting…")).toHaveClass("status-blue");
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(headerOf(post?.[1], "Authorization")).toBe("Bearer pkt_stored");
+  });
+
+  it("shows an error if 'Try again' fails", async () => {
+    installFetch({
+      "GET /api/items": () => json({ items: [makeItem({ extractionStatus: "failed" })], total: 1 }),
+      "GET /api/items/item-1/recipe": () =>
+        json({ status: "failed", recipe: null, error: "No recipe." }),
+      "POST /api/items/item-1/extract": () => json({ detail: "Item not found." }, 404),
+    });
+    storePocketSession();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Pasta" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Item not found.");
+  });
+
   it("shows a yellow 'Incomplete recipe' badge listing what is missing", async () => {
     await openDetails(() =>
       json({
@@ -358,6 +424,11 @@ describe("extraction status badge in the list", () => {
   it("shows a grey 'Not extracted yet' badge for status null", async () => {
     await renderList(null);
     expect(screen.getByText("Not extracted yet")).toHaveClass("status-grey");
+  });
+
+  it("shows a blue 'Extracting…' badge for a pending extraction", async () => {
+    await renderList("pending");
+    expect(screen.getByText("Extracting…")).toHaveClass("status-blue");
   });
 
   it("shows no badge for ok", async () => {
