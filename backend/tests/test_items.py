@@ -515,3 +515,11 @@ def test_recipe_endpoint_requires_login(client: TestClient, anna: Headers) -> No
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
 
     assert client.get(f"/api/items/{created['id']}/recipe").status_code == 401
+
+
+def test_non_ascii_values_found_exactly_as_offered(client: TestClient, anna: Headers) -> None:
+    """A tag or title with a capital umlaut, as offered by the facets, finds itself."""
+    upload(client, anna, "Ärger Soße", tags=["Äpfel"])
+    assert client.get("/api/items/facets", headers=anna).json()["tags"] == ["Äpfel"]
+    assert titles(client, anna, tag="Äpfel") == ["Ärger Soße"]
+    assert titles(client, anna, q="Ärger") == ["Ärger Soße"]

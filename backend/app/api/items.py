@@ -6,6 +6,7 @@ stops halfway, the pages already uploaded stay done. Every query filters by the
 logged-in user, which is what keeps pockets private.
 """
 
+import string
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
@@ -256,6 +257,12 @@ def _tag_exists(condition_for: Callable[[Any], Any]) -> Any:
     return select(literal(1)).select_from(tag_rows).where(condition_for(tag_rows.c.value)).exists()
 
 
+# SQLite's lower() folds only A-Z. Folding the search text the same way in Python
+# keeps both sides equal, so a typed or offered value like "Ärger" always matches
+# itself (it just does not match "ärger"; accepted, see `_filtered`).
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
 def _filtered(
     query: Any,
     user_id: str,
@@ -269,18 +276,19 @@ def _filtered(
     Used for both the page and the total, so "total" always counts what the
     filters match (paging controls stay correct). All filters combine with AND.
     Case-insensitivity uses SQLite's `lower()`, which only folds ASCII letters:
-    "Apfel" matches "apfel", "Aepfel" with umlauts does not. Accepted for now.
+    "Apfel" matches "apfel", but "Ärger" does not match "ärger". Accepted for now.
     """
     query = query.where(SavedItem.user_id == user_id)
     if category:
         query = query.where(SavedItem.category == category)
     if tag:
         # Exact tag, ignoring case (a tag select offers whole tags, not fragments).
-        query = query.where(_tag_exists(lambda value: func.lower(value) == tag.lower()))
+        wanted = tag.translate(_ASCII_LOWER)
+        query = query.where(_tag_exists(lambda value: func.lower(value) == wanted))
     if q:
         # `contains(..., autoescape=True)` escapes % and _ so they are searched
         # literally instead of acting as wildcards.
-        needle = q.lower()
+        needle = q.translate(_ASCII_LOWER)
         query = query.where(
             or_(
                 func.lower(SavedItem.title).contains(needle, autoescape=True),
@@ -355,7 +363,8 @@ def get_facets(user: CurrentUser, session: SessionDep) -> FacetsResponse:
 
     Custom categories exist only in the extension, so the web app cannot know
     them; this lists what the user actually has. Tags are de-duplicated ignoring
-    case (the first spelling wins) and sorted alphabetically.
+    case (the first spelling wins) and sorted alphabetically. The full scan of
+    the user's rows is deliberate: a personal pocket holds few items.
     """
     rows = session.exec(
         select(SavedItem.category, SavedItem.category_label, SavedItem.tags).where(
