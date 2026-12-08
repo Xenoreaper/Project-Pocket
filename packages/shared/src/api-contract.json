@@ -25,11 +25,15 @@
     "/api/items/facets": [
       "get"
     ],
+    "/api/items/{item_id}": [
+      "patch"
+    ],
     "/api/items/{item_id}/extract": [
       "post"
     ],
     "/api/items/{item_id}/recipe": [
-      "get"
+      "get",
+      "put"
     ]
   },
   "schemas": {
@@ -149,6 +153,13 @@
         "updatedAt",
         "url"
       ]
+    },
+    "ItemUpdate": {
+      "properties": [
+        "note",
+        "tags"
+      ],
+      "required": []
     },
     "LoginRequest": {
       "properties": [

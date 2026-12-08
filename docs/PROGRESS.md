@@ -115,8 +115,10 @@ Goal: the web app becomes the mobile-friendly pocket UI for browsing and editing
 - [ ] Category/tag filters, search, sorting
 - [ ] Item detail view (recipe ingredients/instructions)
 - [ ] Extraction status badge in list and detail view (#42; manual browser check open)
-- [ ] Edit extracted recipes
-- [ ] Manual tags and notes
+- [ ] Edit extracted recipes (implemented, manual browser check open): form in the detail view, saved recipe is "done" (confirmed) and
+      protected from uploads, worker and re-extraction; create a recipe by hand for a failed page
+      (#10, ADR 0009; manual browser check open; builds on #43)
+- [ ] Manual tags and notes (implemented; #10, same form)
 - [ ] Responsive/mobile check, PWA install test
 
 **Acceptance criteria:**

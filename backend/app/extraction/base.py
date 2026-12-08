@@ -18,6 +18,10 @@ STATUS_PENDING = "pending"
 STATUS_OK = "ok"
 STATUS_FAILED = "failed"
 STATUS_NOT_APPLICABLE = "not_applicable"
+# The user edited (or wrote) the recipe by hand and so confirmed it. It is protected:
+# no upload, worker run or "extract again" replaces it without an explicit discard
+# (ADR 0009). Only `PUT /api/items/{id}/recipe` sets it.
+STATUS_DONE = "done"
 
 
 class ExtractionError(Exception):

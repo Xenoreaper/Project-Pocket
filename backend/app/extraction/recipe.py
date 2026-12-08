@@ -52,9 +52,10 @@ class Recipe(ApiModel):
     prep_time: str | None = None
     cook_time: str | None = None
     total_time: str | None = None
-    # Where the data came from: "script" (JSON-LD) or "llm" (fallback). Lets the UI
-    # and exports tell the two apart, because LLM output deserves a second look.
-    source: Literal["script", "llm"] = "script"
+    # Where the data came from: "script" (JSON-LD), "llm" (fallback) or "manual" (the
+    # user edited it, ADR 0009). Lets the UI and exports tell them apart, because LLM
+    # output deserves a second look.
+    source: Literal["script", "llm", "manual"] = "script"
 
 
 def _text(value: Any) -> str | None:
@@ -157,6 +158,54 @@ def _ingredients(value: Any) -> list[str]:
     entries = value if isinstance(value, list) else [value]
     texts = (_text(entry) for entry in entries)
     return [text for text in texts if text]
+
+
+def clean_manual_recipe(recipe: Recipe) -> Recipe:
+    """
+    Check and tidy a recipe the user typed in (`PUT /api/items/{id}/recipe`).
+
+    Pydantic has already checked the types and the non-empty name. This adds what a
+    human can get wrong: blank lines, a broken duration, an image that is not a web
+    address. Text is trimmed; the result is marked `source="manual"`.
+
+    Raises:
+        ValueError: with a readable message for the first problem found.
+    """
+    name = recipe.name.strip()
+    if not name:
+        raise ValueError("The recipe needs a name.")
+    ingredients = [line.strip() for line in recipe.ingredients]
+    if any(not line for line in ingredients):
+        raise ValueError("Ingredients must not be empty lines.")
+    if any(not step.text.strip() for step in recipe.steps):
+        raise ValueError("Steps must not be empty.")
+    steps = [
+        RecipeStep(text=step.text.strip(), section=(step.section or "").strip() or None)
+        for step in recipe.steps
+    ]
+    image = (recipe.image or "").strip() or None
+    if image is not None and not re.match(r"^https?://\S+$", image):
+        raise ValueError("The image must be a web address starting with http:// or https://.")
+    durations: dict[str, str | None] = {}
+    for label, field, value in (
+        ("Prep time", "prep_time", recipe.prep_time),
+        ("Cook time", "cook_time", recipe.cook_time),
+        ("Total time", "total_time", recipe.total_time),
+    ):
+        text = (value or "").strip() or None
+        if text is not None and _duration(text) is None:
+            raise ValueError(f"{label} must be an ISO 8601 duration such as PT1H30M.")
+        durations[field] = text
+    return Recipe(
+        name=name,
+        description=(recipe.description or "").strip() or None,
+        image=image,
+        ingredients=ingredients,
+        steps=steps,
+        recipe_yield=(recipe.recipe_yield or "").strip() or None,
+        source="manual",
+        **durations,
+    )
 
 
 def recipe_from_node(node: dict[str, Any], source: Literal["script", "llm"] = "script") -> Recipe:

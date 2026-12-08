@@ -14,6 +14,7 @@ import {
   isItemListResponse,
   isLoginResponse,
   extractRoute,
+  itemRoute,
   isRecipeResponse,
   isSyncedItem,
   recipeRoute,
@@ -21,7 +22,9 @@ import {
   type Credentials,
   type ItemFacets,
   type ItemListResponse,
+  type ItemUpdate,
   type LoginResponse,
+  type Recipe,
   type RecipeResponse,
   type SyncedItem,
 } from "@project-pocket/shared/api";
@@ -216,13 +219,20 @@ export async function fetchRecipe(token: string, itemId: string): Promise<Recipe
  * The server answers at once with the item, now "pending"; the extraction runs in
  * the background.
  *
+ * @param discardEdit true only after the user confirmed that their edited recipe may
+ *   be thrown away; without it the server refuses a "done" item with 409
  * @throws AuthExpiredError when the server refuses the token (HTTP 401)
- * @throws ApiError for other failures (404 if the item is not the user's)
+ * @throws ApiError for other failures (404 if the item is not the user's, 409 if the
+ *   recipe was edited and `discardEdit` is false)
  */
-export async function requestExtraction(token: string, itemId: string): Promise<SyncedItem> {
+export async function requestExtraction(
+  token: string,
+  itemId: string,
+  discardEdit = false,
+): Promise<SyncedItem> {
   let body: unknown;
   try {
-    body = await request(extractRoute(itemId), {
+    body = await request(extractRoute(itemId, discardEdit), {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -232,6 +242,65 @@ export async function requestExtraction(token: string, itemId: string): Promise<
   }
   if (!isSyncedItem(body)) {
     throw new ApiError("The server sent an unexpected item.", 0);
+  }
+  return body;
+}
+
+/**
+ * `PATCH /api/items/{id}`: change the tags and/or the note of one saved page.
+ *
+ * @returns the item as the server now stores it
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404 if the item is not the user's, 422 for invalid input)
+ */
+export async function updateItem(
+  token: string,
+  itemId: string,
+  update: ItemUpdate,
+): Promise<SyncedItem> {
+  let body: unknown;
+  try {
+    body = await request(itemRoute(itemId), {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(update),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isSyncedItem(body)) {
+    throw new ApiError("The server sent an unexpected item.", 0);
+  }
+  return body;
+}
+
+/**
+ * `PUT /api/items/{id}/recipe`: save a recipe the user edited or wrote by hand.
+ *
+ * The server marks it "done" (confirmed) and protects it from re-extraction.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404, 409 for a non-recipe page, 422 with a readable message)
+ */
+export async function saveRecipe(
+  token: string,
+  itemId: string,
+  recipe: Recipe,
+): Promise<RecipeResponse> {
+  let body: unknown;
+  try {
+    body = await request(recipeRoute(itemId), {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(recipe),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isRecipeResponse(body)) {
+    throw new ApiError("The server sent an unexpected recipe.", 0);
   }
   return body;
 }

@@ -18,7 +18,8 @@ from sqlmodel import Session, select
 
 from app.api.schemas import ApiModel
 from app.auth import CurrentUser, SessionDep
-from app.extraction.recipe import Recipe
+from app.extraction.base import STATUS_DONE
+from app.extraction.recipe import Recipe, clean_manual_recipe
 from app.extraction.worker import reset_extraction
 from app.models import SavedItem, as_utc, to_stored_utc, utc_now
 
@@ -85,10 +86,23 @@ class ItemResponse(ApiModel):
     saved_at: AwareDatetime
     updated_at: AwareDatetime
     synced_at: AwareDatetime
-    # "pending" (queued or being extracted), "ok", "failed" or "not_applicable";
-    # null for items saved before extraction existed (the server queues those).
+    # "pending" (queued or being extracted), "ok", "failed", "not_applicable" or
+    # "done" (the user edited the recipe and so confirmed it); null for items saved
+    # before extraction existed (the server queues those).
     # The recipe itself is large, so it has its own endpoint below.
     extraction_status: str | None
+
+
+class ItemUpdate(ApiModel):
+    """
+    Body of PATCH /api/items/{id}: the fields a user may edit in the web app.
+
+    Both are optional; a field that is left out stays unchanged. The limits are the
+    same as in `ItemPayload`.
+    """
+
+    tags: list[Annotated[str, Field(max_length=40)]] | None = Field(default=None, max_length=20)
+    note: str | None = Field(default=None, max_length=5_000)
 
 
 class RecipeResponse(ApiModel):
@@ -100,7 +114,7 @@ class RecipeResponse(ApiModel):
     """
 
     status: str | None
-    # Set only if `status` is "ok".
+    # Set only if `status` is "ok" or "done".
     recipe: Recipe | None
     # Set only if `status` is "failed".
     error: str | None
@@ -135,6 +149,22 @@ def _to_response(item: SavedItem) -> ItemResponse:
     )
 
 
+def _owned_item(session: Session, user_id: str, item_id: str) -> SavedItem:
+    """
+    Return the user's item with this ID.
+
+    Raises:
+        HTTPException: 404 if it does not exist or belongs to someone else. The same
+            answer for both, so nobody can probe for other users' IDs.
+    """
+    item = session.exec(
+        select(SavedItem).where(SavedItem.id == item_id, SavedItem.user_id == user_id)
+    ).first()
+    if item is None:
+        raise HTTPException(404, "Item not found.")
+    return item
+
+
 def _find_item(session: Session, user_id: str, url: str) -> SavedItem | None:
     """Find a user's item by URL. Items of other users are never returned."""
     return session.exec(
@@ -162,7 +192,10 @@ def _copy_payload(item: SavedItem, payload: ItemPayload) -> None:
     # the stored snapshot. The extraction itself (maybe a slow LLM call) happens
     # later in the background worker; the upload answers at once. Categories
     # without a plugin become "not_applicable" right here.
-    reset_extraction(item)
+    # Exception: a recipe the user edited ("done") is protected (ADR 0009). The page's
+    # other fields above still update, but the confirmed recipe stays.
+    if item.extraction_status != STATUS_DONE:
+        reset_extraction(item)
 
 
 def _update_if_newer(session: Session, item: SavedItem, payload: ItemPayload) -> None:
@@ -390,22 +423,34 @@ def get_facets(user: CurrentUser, session: SessionDep) -> FacetsResponse:
     response_model=ItemResponse,
     summary="Extract a page again",
 )
-def extract_again(item_id: str, user: CurrentUser, session: SessionDep) -> ItemResponse:
+def extract_again(
+    item_id: str,
+    user: CurrentUser,
+    session: SessionDep,
+    # Off by default, so an old client can never discard an edit by accident.
+    discard_edit: Annotated[bool, Query()] = False,
+) -> ItemResponse:
     """
     Queue one of the user's items for extraction again (e.g. after a failure).
 
     Returns at once; the background worker does the work. The item is "pending"
     until it is done, so clients can poll `GET /api/items`.
 
+    A recipe the user edited ("done") is protected: the request is refused with 409
+    unless `discard_edit=true` says the edit may be thrown away.
+
     Raises:
         HTTPException: 404 if the item does not exist or belongs to someone else
-            (the same answer as `get_recipe`).
+            (the same answer as `get_recipe`); 409 for a "done" item without
+            `discard_edit`.
     """
-    item = session.exec(
-        select(SavedItem).where(SavedItem.id == item_id, SavedItem.user_id == user.id)
-    ).first()
-    if item is None:
-        raise HTTPException(404, "Item not found.")
+    item = _owned_item(session, user.id, item_id)
+    if item.extraction_status == STATUS_DONE and not discard_edit:
+        raise HTTPException(
+            409,
+            "This recipe was edited by you. Extracting again would replace your changes; "
+            "confirm that you want to discard them.",
+        )
     reset_extraction(item)
     session.add(item)
     session.commit()
@@ -426,11 +471,7 @@ def get_recipe(item_id: str, user: CurrentUser, session: SessionDep) -> RecipeRe
         HTTPException: 404 if the item does not exist or belongs to someone else.
             The same answer for both, so nobody can probe for other users' IDs.
     """
-    item = session.exec(
-        select(SavedItem).where(SavedItem.id == item_id, SavedItem.user_id == user.id)
-    ).first()
-    if item is None:
-        raise HTTPException(404, "Item not found.")
+    item = _owned_item(session, user.id, item_id)
     if not item.extraction_data:
         status_now, error_now = item.extraction_status, item.extraction_error
         return RecipeResponse(status=status_now, recipe=None, error=error_now)
@@ -443,3 +484,79 @@ def get_recipe(item_id: str, user: CurrentUser, session: SessionDep) -> RecipeRe
         message = "The stored recipe is outdated; save the page again."
         return RecipeResponse(status="failed", recipe=None, error=message)
     return RecipeResponse(status=item.extraction_status, recipe=recipe, error=None)
+
+
+@router.patch("/{item_id}", response_model=ItemResponse, summary="Edit tags and note")
+def update_item(
+    item_id: str, payload: ItemUpdate, user: CurrentUser, session: SessionDep
+) -> ItemResponse:
+    """
+    Change the tags and/or the note of one of the user's items.
+
+    Tags are trimmed, empty ones dropped and duplicates (ignoring case) removed.
+    `updated_at` is set to now: the edit counts as the newest version of the page, so
+    an older upload from the extension cannot overwrite it ("the most recent edit
+    wins", like `_update_if_newer`). The extraction status is not touched.
+
+    Raises:
+        HTTPException: 404 if the item does not exist or belongs to someone else.
+    """
+    item = _owned_item(session, user.id, item_id)
+    if payload.tags is not None:
+        seen: set[str] = set()
+        tags: list[str] = []
+        for raw in payload.tags:
+            tag = raw.strip()
+            if tag and tag.lower() not in seen:
+                seen.add(tag.lower())
+                tags.append(tag)
+        item.tags = tags
+    if payload.note is not None:
+        item.note = payload.note
+    item.updated_at = utc_now()
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return _to_response(item)
+
+
+@router.put(
+    "/{item_id}/recipe",
+    response_model=RecipeResponse,
+    summary="Save an edited recipe",
+)
+def put_recipe(
+    item_id: str, recipe: Recipe, user: CurrentUser, session: SessionDep
+) -> RecipeResponse:
+    """
+    Store a recipe the user edited or wrote by hand, and mark it "done".
+
+    The body is the `Recipe` model, so FastAPI already answers 422 for wrong types
+    or an empty name; `clean_manual_recipe` adds the checks for typed text. It works
+    for every status, so a failed item can get a hand-written recipe. "done" means
+    the user confirmed it: uploads, the worker and "extract again" leave it alone
+    (ADR 0009).
+
+    Raises:
+        HTTPException: 404 if the item does not exist or belongs to someone else;
+            409 if its category is not "recipes"; 413 if the recipe is too large;
+            422 with a readable message for invalid content.
+    """
+    item = _owned_item(session, user.id, item_id)
+    if item.category != "recipes":
+        raise HTTPException(409, "Only pages in the category Recipes can have a recipe.")
+    if len(recipe.model_dump_json(by_alias=True).encode()) > MAX_ITEM_BYTES:
+        raise HTTPException(413, "This recipe is too large.")
+    try:
+        cleaned = clean_manual_recipe(recipe)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    item.extraction_status = STATUS_DONE
+    item.extraction_data = cleaned.model_dump(by_alias=True)
+    item.extraction_error = None
+    item.extraction_attempts = None
+    item.extraction_next_attempt_at = None
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return RecipeResponse(status=item.extraction_status, recipe=cleaned, error=None)
