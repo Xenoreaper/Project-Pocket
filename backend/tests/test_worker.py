@@ -429,6 +429,7 @@ class RecordingWorker:
     stopped = 0
 
     def __init__(self, engine: Engine, poll_seconds: float) -> None:
+        """Accept the same arguments as the real worker and ignore them."""
         self.poll_seconds = poll_seconds
 
     def start(self) -> None:

@@ -99,6 +99,10 @@ def process_pending_once(
     A failed LLM request is retried with a growing delay up to `MAX_ATTEMPTS` times
     in total. The result is written only if the item was not changed meanwhile.
     """
+    # An injected `now` (tests) is used for every time calculation; otherwise the
+    # clock is read again after the extraction, because an LLM call can take a minute
+    # and the retry delay must count from the moment it failed, not from its start.
+    injected_now = now
     now = now or utc_now()
     # "Due" = pending and not waiting for a retry delay. Oldest upload first.
     item = session.exec(
@@ -125,6 +129,7 @@ def process_pending_once(
 
     # Never raises: every problem becomes a "failed" outcome (see run_extraction).
     outcome = run_extraction(category, snapshot, llm)
+    finished_at = injected_now or utc_now()
 
     if outcome.retryable and attempts < MAX_ATTEMPTS:
         # The LLM request itself failed: stay "pending", but wait. The delay doubles
@@ -135,7 +140,7 @@ def process_pending_once(
             "extraction_data": None,
             "extraction_error": None,
             "extraction_attempts": attempts,
-            "extraction_next_attempt_at": now + timedelta(seconds=delay),
+            "extraction_next_attempt_at": finished_at + timedelta(seconds=delay),
         }
         logger.info("Extraction of item %s failed (attempt %d), retrying", item_id, attempts)
     else:
@@ -153,7 +158,9 @@ def process_pending_once(
     # version meanwhile (a new upload resets the item to "pending"), the row does
     # not match, this result is dropped, and the next round extracts the new text.
     # Doing the check inside the UPDATE (not "read, compare, write") leaves no gap
-    # for an upload to slip in between.
+    # for an upload to slip in between. (A re-queue by `POST .../extract` of an item
+    # that is already pending does not change `updated_at`, so an in-flight result
+    # still lands. That is harmless: the snapshot is the same.)
     result = session.execute(
         update(SavedItem)
         .where(

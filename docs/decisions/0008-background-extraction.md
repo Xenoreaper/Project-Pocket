@@ -41,7 +41,10 @@ queue as the next step.
 - Upload time no longer depends on the LLM. The web app shows "Extracting…" until the worker is done.
 - Polling every 2 s on a SQLite file is cheap for a personal pocket; no extra service to run.
 - One worker per process. With several uvicorn processes each would run a thread; the conditional
-  UPDATE keeps data consistent, but two threads could extract the same item twice. We run one process.
+  UPDATE keeps data consistent, but two threads could extract the same item twice (and count an attempt twice). We run one process.
+- An in-flight result is dropped only if the item was _uploaded_ again (new `updated_at`). Queuing
+  an already pending item with `POST .../extract` does not drop it; the snapshot is the same, so
+  the result is still correct.
 - If the server stops during an extraction, the item is still pending and is simply extracted again.
 - Items stay pending forever if the worker is switched off.
 
