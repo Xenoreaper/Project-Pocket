@@ -102,4 +102,6 @@ def _llm_fallback(
         return ExtractionOutcome(status=STATUS_FAILED, error=f"{script_error} {error}")
     except Exception:
         logger.exception("LLM extraction for %s crashed", category)
-        return ExtractionOutcome(status=STATUS_FAILED, error=script_error)
+        return ExtractionOutcome(
+            status=STATUS_FAILED, error=f"{script_error} The LLM fallback failed unexpectedly."
+        )

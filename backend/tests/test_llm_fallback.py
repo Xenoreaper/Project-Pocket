@@ -112,9 +112,10 @@ def test_long_text_is_truncated() -> None:
     """Only the first MAX_TEXT_CHARS characters go to the model."""
     provider = FakeProvider()
 
-    run_extraction("recipes", page(text="a" * (MAX_TEXT_CHARS * 3)), llm=provider)
+    # "§" does not occur in the prompt wording, so it can be counted exactly.
+    run_extraction("recipes", page(text="§" * (MAX_TEXT_CHARS * 3)), llm=provider)
 
-    assert provider.prompts[0].count("a") <= MAX_TEXT_CHARS + 50  # prompt wording has a few
+    assert provider.prompts[0].count("§") == MAX_TEXT_CHARS
 
 
 def test_script_extraction_wins_and_llm_is_not_called() -> None:
@@ -160,6 +161,7 @@ def test_settings_build_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
         get_settings.cache_clear()
 
     assert isinstance(provider, OpenAICompatibleProvider)
+    assert provider.timeout == 60  # the default of POCKET_LLM_TIMEOUT_SECONDS
     assert provider.url == "http://localhost:11434/v1/chat/completions"
 
 
