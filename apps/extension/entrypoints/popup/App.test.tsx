@@ -20,6 +20,8 @@ import {
   updatePage,
   type SavePageInput,
 } from "../../lib/storage";
+import { setAutoSync } from "../../lib/auto-sync";
+import { CONNECTION_KEY } from "../../lib/connection";
 import App from "./App";
 
 /** Seed one complete page through the real storage layer. */
@@ -651,5 +653,39 @@ describe("popup tag filter and sorting", () => {
 
     await waitFor(() => expect(visibleTitles()).toHaveLength(3));
     expect(screen.getByLabelText("Tag")).toHaveValue("");
+  });
+});
+
+describe("auto sync hint", () => {
+  /** Store a connection so the popup shows the sync row. */
+  async function connect(): Promise<void> {
+    await fakeBrowser.storage.local.set({
+      [CONNECTION_KEY]: {
+        serverUrl: "https://pocket.example.org",
+        provider: "local",
+        user: { id: "u1", displayName: "anna" },
+        auth: { kind: "pocket", token: "pkt_abc", expiresAt: "2026-12-27T10:00:00Z" },
+        connectedAt: "2026-11-27T10:00:00Z",
+      },
+    });
+  }
+
+  it("says that auto sync is on while connected", async () => {
+    /** Default on: a small text, "Sync now" stays available. */
+    await connect();
+    render(<App />);
+
+    expect(await screen.findByText("Auto sync is on.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeInTheDocument();
+  });
+
+  it("hides the hint when the setting is off", async () => {
+    /** No claim about automatic behaviour the user switched off. */
+    await connect();
+    await setAutoSync(false);
+    render(<App />);
+
+    await screen.findByRole("button", { name: "Sync now" });
+    expect(screen.queryByText("Auto sync is on.")).not.toBeInTheDocument();
   });
 });

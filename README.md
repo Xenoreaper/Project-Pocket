@@ -247,6 +247,23 @@ shows its state: **Not synced**, **Changed** (edited since the last sync), **Syn
 5. **Log out** in the settings. Expected: the cards no longer show a state; after logging in again
    they show "Not synced", and a sync uploads them again without creating duplicates.
 
+**Automatic sync.** While connected, saved or changed pages are uploaded about 3 seconds later, and
+every 15 minutes pending pages are retried (`alarms` permission). Switch it off on the settings page
+("Sync automatically"; default on). Saving never waits for it; "Sync now" still works.
+
+**Smoke test for automatic sync** (Chrome and Firefox, connected, web app open on the same server):
+
+1. Save a page from the context menu. Expected: within a few seconds the card shows "Synced" and the
+   page appears in the web app without clicking Sync; the popup says "Auto sync is on."
+2. Save five pages quickly. Expected: all are synced shortly after the last one.
+3. Settings: untick "Sync automatically", save a page. Expected: it stays "Not synced" until you click
+   **Sync now**.
+4. Tick it again, disconnect the network (or stop the server), save a page. Expected: the save
+   works (badge check mark), the card stays "Not synced". Reconnect; within 15 minutes (or after the
+   next save) it syncs. For a quick timer check in Chrome open the service worker console and run
+   `chrome.alarms.get("pocket:auto-sync")`.
+5. Log out. Expected: saving still works and nothing is uploaded.
+
 ### Extension development
 
 WXT's `dev` mode wants to launch a browser, which is not possible from inside a container. The

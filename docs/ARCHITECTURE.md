@@ -58,8 +58,8 @@ flowchart LR
     class Export,Mealie planned;
 ```
 
-Reading the diagram: the extension is useful without the server (local-first). Sync is an explicit
-action. The backend never scrapes on behalf of the extension; extraction runs on the snapshot the
+Reading the diagram: the extension is useful without the server (local-first). Sync is optional and
+runs only while connected (automatically after a save and every 15 minutes, or on "Sync now"). The backend never scrapes on behalf of the extension; extraction runs on the snapshot the
 extension uploaded. Accounts, token handling and sync rules are explained in
 [ADR 0006](decisions/0006-accounts-and-sync.md).
 
@@ -357,7 +357,7 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
   target never changes storage.
 - **Login by configuration, never merged.** Local accounts by default; Keycloak or LDAP optional;
   users of different providers are never linked by name (ADR 0006).
-- **Sync is explicit and per page.** Each page is uploaded and marked synced on its own, the newest
+- **Sync is optional and per page.** It starts after a save, on a 15-minute timer or by button. Each page is uploaded and marked synced on its own, the newest
   edit wins, a stopped sync loses nothing (ADR 0006).
 - **Backend as the source of truth for synced data.** The web app and extension talk to it over a
   documented REST API; they do not share a database.

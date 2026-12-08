@@ -5,7 +5,8 @@
  * 1. Build the right-click menu with one submenu entry per category.
  * 2. On a menu click, capture the active tab and save it locally.
  * 3. Show the result on the toolbar badge.
- * 4. Run a sync when the popup asks for one (`lib/sync.ts`). It runs here, not
+ * 4. Sync automatically after a save or edit and every 15 minutes (`lib/auto-sync.ts`).
+ * 5. Run a sync when the popup asks for one (`lib/sync.ts`). It runs here, not
  *    in the popup, so it continues when the popup closes.
  *
  * The background script is not always running. Chrome/Firefox start it for an
@@ -14,6 +15,7 @@
  * top level; asynchronous work happens inside the callbacks.
  */
 import { browser } from "wxt/browser";
+import { ensureAutoSyncAlarm, handleAlarm, handleStorageChange } from "../lib/auto-sync";
 import { categoryIdFromMenuItem, installCategoryMenu } from "../lib/context-menu";
 import { savePageFromMenu, showSaveBadge } from "../lib/save-flow";
 import { CATEGORY_KEY_PREFIX, getCategories } from "../lib/storage";
@@ -78,6 +80,14 @@ export default defineBackground(() => {
       void refreshCategoryMenu();
     }
   });
+
+  // Automatic sync: a saved or edited page schedules a debounced sync; the alarm
+  // retries pending pages. Top-level listeners let an alarm wake a suspended worker.
+  browser.storage.onChanged.addListener((changes, areaName) => {
+    handleStorageChange(changes, areaName);
+  });
+  browser.alarms.onAlarm.addListener((alarm) => handleAlarm(alarm));
+  void ensureAutoSyncAlarm();
 
   browser.contextMenus.onClicked.addListener((info, tab) => {
     if (typeof info.menuItemId !== "string") {
