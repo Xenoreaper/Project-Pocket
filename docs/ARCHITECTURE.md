@@ -28,6 +28,7 @@ flowchart LR
     subgraph Server["Self-hosted server (Docker Compose)"]
         Auth["Login providers<br/>local / Keycloak / LDAP<br/>(built)"]
         API["FastAPI backend<br/>(built: auth, items, recipes)"]
+        Worker["Extraction worker<br/>(built, thread in the app,<br/>queue = DB status)"]
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: users, tokens, items)")]
         Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(DIY, lyrics planned)"]
         LLM["LLM provider interface<br/>(built) + OpenAI-compatible<br/>provider (built, off by default)"]
@@ -44,14 +45,16 @@ flowchart LR
     Web -.->|"export (planned)"| API
     API --> Auth
     API --> DB
-    API --> Extract
+    API -->|"queue: status pending"| DB
+    Worker -->|"polls pending items"| DB
+    Worker --> Extract
     Extract -.->|"fallback only"| LLM
     API -.-> Export
     Export -.->|"REST API"| Mealie
 
     classDef built fill:#1f3d2b,stroke:#58d68d,color:#e8e8f0;
     classDef planned fill:#2a2a36,stroke:#9a9aae,stroke-dasharray:5 5,color:#e8e8f0;
-    class Ext,Capture,Store,Web,Auth,API,DB,Extract,LLM built;
+    class Ext,Capture,Store,Web,Auth,API,DB,Extract,Worker,LLM built;
     class Export,Mealie planned;
 ```
 
@@ -233,7 +236,8 @@ See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and reje
 
 ## Main flow (built up to browsing; export planned)
 
-Saving, sync, script-based extraction, the optional LLM fallback and browsing are built. The
+Saving, sync, background extraction (script first, optional LLM fallback) and browsing are built.
+The upload answers at once; a worker inside the backend extracts afterwards (ADR 0008). The
 export (issues #12–#14) is planned.
 
 ```mermaid
@@ -244,6 +248,7 @@ sequenceDiagram
     participant Local as browser.storage.local
     participant API as FastAPI backend
     participant DB as SQLite
+    participant W as Extraction worker
     participant Ex as Extraction plugin
     participant LLM as LLM provider
     participant Export as Exporter
@@ -254,16 +259,23 @@ sequenceDiagram
 
     User->>Ext: Click "Sync"
     Ext->>API: POST /api/items (JSON)
-    API->>DB: Upsert item for current user
-    API-->>Ext: Synced item (id, extraction status)
+    API->>DB: Upsert item for current user, extraction_status = pending
+    API-->>Ext: Synced item at once (extraction status "pending")
 
-    API->>Ex: Extract structured data
-    Ex->>Ex: schema.org JSON-LD / recipe-scrapers (cheap, deterministic)
-    alt Script-based extraction failed
-        Ex->>LLM: Send page text, ask for structured JSON
-        LLM-->>Ex: Structured JSON (validated by Pydantic)
+    loop every few seconds, one item at a time
+        W->>DB: Take the oldest due pending item
+        W->>Ex: Extract structured data
+        Ex->>Ex: schema.org JSON-LD / recipe-scrapers (cheap, deterministic)
+        alt Script-based extraction failed
+            Ex->>LLM: Send page text, ask for structured JSON
+            LLM-->>Ex: Structured JSON (validated by Pydantic)
+        end
+        alt LLM request failed (timeout, network)
+            W->>DB: Stay pending, retry later (3 attempts in total)
+        else
+            W->>DB: Save status ok / failed + validated Recipe, only if the item is unchanged
+        end
     end
-    Ex->>DB: Save validated Recipe/item
 
     User->>API: Browse, filter by category/tag
     API-->>User: Item list (served by PWA)
@@ -281,8 +293,15 @@ The internal format stays JSON. Recipes follow [schema.org/Recipe] as closely as
 script-based extraction and later LLM output can be validated against one model. M1 formalised the
 local `SavedPage` in `packages/shared`. On the server, `saved_items` stores the synced page plus the
 extraction result in three nullable columns (`extraction_status`, `extraction_data`,
-`extraction_error`; migration 0003). Extraction runs synchronously inside `POST /api/items` through
-the plugin registry in `backend/app/extraction/` (ADR 0004); a failure is stored, never raised. The
+`extraction_error`; migration 0003) and two retry columns (`extraction_attempts`,
+`extraction_next_attempt_at`; migration 0004). `POST /api/items` only stores the page with status
+`pending` (categories without a plugin get `not_applicable` at once). A worker thread started
+with the app (`backend/app/extraction/worker.py`, ADR 0008) takes pending items one at a time and
+extracts them through the plugin registry in `backend/app/extraction/` (ADR 0004); a failure is
+stored, never raised. The queue is the database, so a restart loses nothing; items with status
+NULL (synced before extraction existed) are queued once at startup. A failed LLM request is
+retried (3 attempts in total, delay 30 s then 60 s); "no recipe" is final. If an item is edited
+while it is being extracted, the stale result is dropped. The
 recipe is served by its own endpoint so item lists stay small. When a recipes page has no JSON-LD
 Recipe and `POCKET_LLM_PROVIDER` is set, `app/extraction/llm_recipe.py` asks the LLM (the page text
 leaves the server) and validates the answer with the same `Recipe` model; `Recipe.source` is `script`
@@ -297,7 +316,7 @@ or `llm`, stored inside `extraction_data` (no extra column). Invalid output is s
 | `savedAt`, `updatedAt`              | Timestamps (UTC ISO strings)                                                        |
 | `snapshot`                          | Bounded JSON-LD + cleaned text captured from the page                               |
 | `recipe`                            | Server-side only: structured recipe (name, ingredients, steps, yield, times, image) |
-| `extractionStatus`                  | Server-side only: `ok`, `failed` or `not_applicable`                                |
+| `extractionStatus`                  | Server-side only: `pending`, `ok`, `failed` or `not_applicable`                     |
 
 CSV is an **export format only**, never the storage format.
 
@@ -313,11 +332,11 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | `POST /api/auth/login`               | built   | Local or LDAP login, returns a `pkt_…` token                 |
 | `POST /api/auth/logout`              | built   | Revoke the local token                                       |
 | `GET /api/auth/me`                   | built   | The logged-in user (local, LDAP or Keycloak token)           |
-| `POST /api/items`                    | built   | Sync a saved item; runs extraction                           |
+| `POST /api/items`                    | built   | Sync a saved item; queues extraction (status `pending`)      |
 | `GET /api/items`                     | built   | List the user's items: paged, `q`, `category`, `tag`, `sort` |
 | `GET /api/items/facets`              | built   | Categories and tags in use (filter selects)                  |
 | `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)                      |
-| `POST /api/items/{id}/extract`       | planned | Run extraction explicitly                                    |
+| `POST /api/items/{id}/extract`       | built   | Queue extraction again (owner only; answers `pending`)       |
 | `GET /api/items/export.csv`          | planned | CSV export                                                   |
 | `POST /api/items/{id}/export/mealie` | planned | Push a recipe to Mealie                                      |
 

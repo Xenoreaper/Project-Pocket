@@ -101,3 +101,18 @@ test fails if the backend drifts from it, a Vitest test fails if the TypeScript 
 - **Automatic background sync** — more convenient, but conflicts with "sync is an explicit user
   action" for M2; planned as issue #18.
 - **Two-way sync with conflict dialogs** — not needed while the web app cannot edit; later.
+
+## Addendum 2026-12-08: Web origins `*`
+
+Firefox gives every extension installation a random `moz-extension://<uuid>` origin, which Keycloak
+refuses with "Invalid origin" unless an admin lists it under **Web origins**. A per-user entry does
+not scale, so the realm files set `webOrigins` to `["*"]` (issue #41). Chrome's origin is stable
+(fixed manifest key), but one value for both browsers is simpler.
+
+- **Trade-off:** Keycloak no longer checks the `Origin` of token requests. The client stays public
+  with PKCE (`S256`) and exact redirect addresses, so a foreign page cannot redeem a code without
+  the verifier that only the login's own page holds.
+- **Rejected:** a second Keycloak client only for the extension (keeps the web app strict, but the
+  backend would need two client ids, `/api/auth/config` and the API contract would change); one
+  manual entry per Firefox installation (safest, but an admin step for every user).
+- A stricter setup remains possible by listing origins by hand; `docs/DEPLOYMENT.md` says how.

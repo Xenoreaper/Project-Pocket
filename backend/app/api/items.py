@@ -18,8 +18,8 @@ from sqlmodel import Session, select
 
 from app.api.schemas import ApiModel
 from app.auth import CurrentUser, SessionDep
-from app.extraction import run_extraction
 from app.extraction.recipe import Recipe
+from app.extraction.worker import reset_extraction
 from app.models import SavedItem, as_utc, to_stored_utc, utc_now
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -85,8 +85,9 @@ class ItemResponse(ApiModel):
     saved_at: AwareDatetime
     updated_at: AwareDatetime
     synced_at: AwareDatetime
-    # "ok", "failed" or "not_applicable"; null for items saved before extraction
-    # existed. The recipe itself is large, so it has its own endpoint below.
+    # "pending" (queued or being extracted), "ok", "failed" or "not_applicable";
+    # null for items saved before extraction existed (the server queues those).
+    # The recipe itself is large, so it has its own endpoint below.
     extraction_status: str | None
 
 
@@ -157,13 +158,11 @@ def _copy_payload(item: SavedItem, payload: ItemPayload) -> None:
     item.snapshot = payload.snapshot.model_dump(by_alias=True)
     item.updated_at = to_stored_utc(payload.updated_at)
     item.synced_at = utc_now()
-    # Run extraction on every accepted version, so the result always matches the
-    # stored snapshot. It is synchronous (a few dict lookups) and never raises.
-    outcome = run_extraction(item.category, item.snapshot)
-    item.extraction_status = outcome.status
-    # `by_alias` gives camelCase, the same JSON the API returns.
-    item.extraction_data = outcome.data.model_dump(by_alias=True) if outcome.data else None
-    item.extraction_error = outcome.error
+    # Queue extraction for every accepted version, so the result always matches
+    # the stored snapshot. The extraction itself (maybe a slow LLM call) happens
+    # later in the background worker; the upload answers at once. Categories
+    # without a plugin become "not_applicable" right here.
+    reset_extraction(item)
 
 
 def _update_if_newer(session: Session, item: SavedItem, payload: ItemPayload) -> None:
@@ -384,6 +383,34 @@ def get_facets(user: CurrentUser, session: SessionDep) -> FacetsResponse:
         ],
         tags=[tags[key] for key in sorted(tags)],
     )
+
+
+@router.post(
+    "/{item_id}/extract",
+    response_model=ItemResponse,
+    summary="Extract a page again",
+)
+def extract_again(item_id: str, user: CurrentUser, session: SessionDep) -> ItemResponse:
+    """
+    Queue one of the user's items for extraction again (e.g. after a failure).
+
+    Returns at once; the background worker does the work. The item is "pending"
+    until it is done, so clients can poll `GET /api/items`.
+
+    Raises:
+        HTTPException: 404 if the item does not exist or belongs to someone else
+            (the same answer as `get_recipe`).
+    """
+    item = session.exec(
+        select(SavedItem).where(SavedItem.id == item_id, SavedItem.user_id == user.id)
+    ).first()
+    if item is None:
+        raise HTTPException(404, "Item not found.")
+    reset_extraction(item)
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return _to_response(item)
 
 
 @router.get(

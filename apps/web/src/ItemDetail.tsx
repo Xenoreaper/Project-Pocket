@@ -9,8 +9,8 @@
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
-import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
-import { AuthExpiredError, fetchRecipe } from "./pocketApi";
+import { formatDate, formatDuration, recipeProblems, safeHref, siteOf } from "./itemFormat";
+import { AuthExpiredError, fetchRecipe, requestExtraction } from "./pocketApi";
 
 interface ItemDetailProps {
   /** The item that was opened in the list. */
@@ -27,7 +27,9 @@ interface ItemDetailProps {
 type RecipeState =
   | { status: "loading" }
   | { status: "recipe"; recipe: Recipe }
-  | { status: "none" } // the server answered, but there is no recipe
+  // The server answered, but there is no recipe. `extraction` is the API's status
+  // (null = never extracted), `reason` its `error` text, if any.
+  | { status: "none"; extraction: string | null; reason: string | null }
   | { status: "error"; message: string };
 
 /** Heading and value pairs of a recipe's yield and times, skipping missing ones. */
@@ -98,6 +100,66 @@ function RecipeSection({ recipe }: { recipe: Recipe }) {
   );
 }
 
+/**
+ * The status badge in the header: says whether a recipe was extracted, what
+ * is missing and who extracted it. The state is always written as text, so it
+ * does not depend on the colour (accessibility).
+ *
+ * Renders nothing while the recipe loads or the request failed (then the
+ * extraction state is unknown).
+ */
+function ExtractionBadge({ state }: { state: RecipeState }) {
+  if (state.status === "loading" || state.status === "error") return null;
+
+  if (state.status === "none") {
+    // "pending" = the server is extracting it in the background right now.
+    if (state.extraction === "pending") {
+      return (
+        <div className="status-badge-box">
+          <span className="status-badge status-blue">Extracting…</span>
+          <p className="status-detail">The server is reading this page. Check again in a moment.</p>
+        </div>
+      );
+    }
+    // null = synced before extraction existed; anything else = no usable recipe.
+    if (state.extraction === null) {
+      return (
+        <div className="status-badge-box">
+          <span className="status-badge status-grey">Not extracted yet</span>
+          <p className="status-detail">Save the page again and sync to extract it.</p>
+        </div>
+      );
+    }
+    return (
+      <div className="status-badge-box">
+        <span className="status-badge status-red">No recipe</span>
+        {state.reason && <p className="status-detail">{state.reason}</p>}
+      </div>
+    );
+  }
+
+  const problems = recipeProblems(state.recipe);
+  // "llm" = guessed by the AI fallback, "script" = read from the page's own data.
+  const source = state.recipe.source === "llm" ? "Extracted by AI" : "From page data";
+  return (
+    <div className="status-badge-box">
+      {problems.length > 0 ? (
+        <>
+          <span className="status-badge status-yellow">Incomplete recipe</span>
+          <ul className="status-detail">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <span className="status-badge status-green">Complete</span>
+      )}
+      <span className="status-source">{source}</span>
+    </div>
+  );
+}
+
 /** Detail view of one item, with its recipe. */
 export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDetailProps) {
   const [state, setState] = useState<RecipeState>({ status: "loading" });
@@ -116,7 +178,7 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
         setState(
           response.status === "ok" && response.recipe
             ? { status: "recipe", recipe: response.recipe }
-            : { status: "none" },
+            : { status: "none", extraction: response.status, reason: response.error },
         );
       })
       .catch((error: unknown) => {
@@ -138,10 +200,31 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, attempt]);
 
-  /** Load the recipe again after an error. */
+  /** Load the recipe again after an error (or to check whether a pending one is done). */
   function retry() {
     setState({ status: "loading" });
     setAttempt((value) => value + 1);
+  }
+
+  /**
+   * "Try again" for a failed extraction: ask the server to queue the item once
+   * more, then reload; the badge then shows "Extracting…" until the worker is done.
+   */
+  function extractAgain() {
+    setState({ status: "loading" });
+    getToken()
+      .then((token) => requestExtraction(token, item.id))
+      .then(() => setAttempt((value) => value + 1))
+      .catch((error: unknown) => {
+        if (error instanceof AuthExpiredError) {
+          onExpired(error.message);
+          return;
+        }
+        setState({
+          status: "error",
+          message: error instanceof Error ? error.message : "Could not queue the extraction.",
+        });
+      });
   }
 
   const href = safeHref(item.url);
@@ -153,7 +236,10 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
       </button>
 
       <section className="card">
-        <h2>{item.title}</h2>
+        <div className="detail-header">
+          <h2>{item.title}</h2>
+          <ExtractionBadge state={state} />
+        </div>
         <p className="muted">
           {siteOf(item)} · saved {formatDate(item.savedAt)}
         </p>
@@ -194,11 +280,26 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
             </button>
           </>
         )}
-        {state.status === "none" && (
-          <p className="muted">
-            No recipe data found on this page. The page may not contain a recipe in a format Pocket
-            can read.
-          </p>
+        {state.status === "none" && state.extraction === "pending" && (
+          <>
+            <p className="muted">The recipe is being extracted in the background.</p>
+            <button type="button" className="secondary" onClick={retry}>
+              Check again
+            </button>
+          </>
+        )}
+        {state.status === "none" && state.extraction !== "pending" && (
+          <>
+            <p className="muted">
+              No recipe data found on this page. The page may not contain a recipe in a format
+              Pocket can read.
+            </p>
+            {state.extraction === "failed" && (
+              <button type="button" className="secondary" onClick={extractAgain}>
+                Try again
+              </button>
+            )}
+          </>
         )}
         {state.status === "recipe" && <RecipeSection recipe={state.recipe} />}
       </section>

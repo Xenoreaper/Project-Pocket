@@ -15,31 +15,55 @@ coding agent, following `AGENTS.md`.
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
   from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Automatic sync (#18, on its branch):** after a save or edit and every 15 minutes while connected;
-  setting "Sync automatically" (default on); new permission `alarms`. Not yet tried in a browser.
-- **Next:** LLM fallback (#7, built on its branch, not yet a pull request); exports by the
+- **Next:** background extraction (#43) in review; exports by the
   teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
-- **Open checks:** the Keycloak login in Firefox; web detail and filters in a real browser.
+- **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
+  badges (#42, #43) in a real browser, also at phone width; background extraction on the real
+  server (upload speed, restart, "Try again").
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
 
-### 2026-12-08: automatic sync (#18)
+### 2026-12-08: extraction in the background (#43)
 
-- Added `apps/extension/lib/auto-sync.ts`: the setting (storage key `pocket:v1:settings:autoSync`,
-  default on), a storage listener that schedules a sync 3 s after the last page change (debounce),
-  an `alarms` timer every 15 minutes, and `autoSyncNow()` that checks setting, connection and
-  pending pages before calling the existing `runSync()`. If pages change during a run it runs again
-  (at most 3 rounds); a failed run ends the loop.
-- Trigger is the storage listener in `background.ts`, not the save flow, so saves and popup edits use
-  one rule; the sync's own state writes keep `updatedAt` and are ignored (no loop).
-- A new login also triggers a sync (pages saved while logged out). Options page: checkbox "Sync automatically". Popup: "Auto sync is on." Manifest: new permission
-  `alarms` (Chrome and Firefox MV3). ADR 0006 addendum, README smoke test, AGENTS.md section 6 and
-  ARCHITECTURE reworded (sync no longer purely explicit).
-- Verified: `make verify` and `make build-all` green, `alarms` present in both manifests.
-- Not verified: behaviour in real Chrome and Firefox (smoke test in README). Risk: with synchronous
-  server extraction an automatic run can take as long as an LLM call; #43 (background extraction)
-  fixes that. The failure is shown on the card only; no badge for automatic runs.
+- Why: `POST /api/items` ran the extraction itself, so every LLM fallback blocked the upload (syncing
+  15 pages took minutes); a failed LLM request was never retried; pages synced before extraction
+  existed were never extracted. Architecture change, approved by the humans; see ADR 0008.
+- Upload: stores the page with `extraction_status = "pending"` and answers at once (categories without
+  a plugin: `not_applicable` directly). No extraction code runs in the request any more.
+- Worker (`backend/app/extraction/worker.py`): a daemon thread started by the app's lifespan. It polls
+  the database, takes the oldest due pending item and runs `run_extraction`. The queue is the database,
+  so a restart loses nothing (the reason against FastAPI `BackgroundTasks`). The result is written with
+  a conditional UPDATE (same `updated_at`, still pending): if the user synced a newer version meanwhile,
+  the stale result is dropped and the new version is extracted next.
+- Retries: a provider error is now a `RetryableExtractionError` and sets `retryable` on the outcome. Up
+  to 3 attempts in total, delay 30 s then 60 s, state in two new nullable columns (migration 0004,
+  additive). "No recipe" and invalid answers are final.
+- Backfill: items with status NULL are queued once when the worker starts. New endpoint
+  `POST /api/items/{id}/extract` (owner only, 404 otherwise) queues one item again.
+- Settings: `POCKET_EXTRACTION_WORKER_ENABLED`, `POCKET_EXTRACTION_POLL_SECONDS`,
+  `POCKET_EXTRACTION_RETRY_BASE_SECONDS` (new lines for `.env.example` are in the pull request).
+- API contract: new status value `pending`, new endpoint; `api-contract.json`, `api.ts` and its tests
+  updated. Web app: blue "Extracting…" badge in list and detail, "Check again" while pending and a
+  "Try again" button for failed items.
+- Depends on PR #45 (#42, status badge): this branch starts from that branch.
+- Verified: `make verify` green (backend 220 tests, coverage 96 %; shared and web tests green). Tests use
+  a fake provider and call `process_pending_once` directly; one test runs the real thread with a short
+  bounded wait. Not verified: behaviour on the real server and in a real browser (open manual checks).
+
+### 2026-12-08: extraction status badge in the web app (#42)
+
+- Why: in a test with 15 pages, 6 extractions failed and the web app showed nothing about it.
+- Detail view: badge top right of the header. Red "No recipe" with the API's `error` text, yellow
+  "Incomplete recipe" with a list (no instructions, no ingredients, some ingredients without an
+  amount), grey "Not extracted yet" with a hint (status null), subtle green "Complete". A small
+  label says "Extracted by AI" (source `llm`) or "From page data" (source `script`).
+- List view: red "No recipe" for `failed`, grey "Not extracted yet" for null, nothing otherwise.
+- The amount heuristic is `hasAmount()` in `itemFormat.ts`: a digit or a unicode fraction counts as
+  an amount. "A pinch of salt" is therefore reported as missing; accepted as a heuristic.
+- Web app only; no API or contract change. Badges are text, so they do not rely on colour.
+- Verified: `make verify` green (web 77 tests, coverage limits met). Not verified: the look in a real
+  browser and at phone width (open manual check).
 
 ### 2026-12-08: four features by parallel agents, M2 documentation (#4)
 

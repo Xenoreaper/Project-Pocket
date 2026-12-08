@@ -10,9 +10,11 @@ later). Each plugin follows the same contract (see `base.py`):
    for structured data (`LLM_EXTRACTORS`). Off by default.
 3. Validate the result against a Pydantic model before it is stored.
 
-`run_extraction()` is the one entry point the API uses. It looks up the plugin of
-a category in the `PLUGINS` registry and never raises: every problem becomes a
-stored "failed" result, so a broken page can never make an upload fail.
+`run_extraction()` is the one entry point for the extraction itself. The background
+worker (`worker.py`) calls it, not the upload: an LLM call can take a minute, and the
+upload must not wait for it (`initial_status()` tells the upload what to store). It
+looks up the plugin of a category in the `PLUGINS` registry and never raises: every
+problem becomes a stored "failed" result, so a broken page can never make an upload fail.
 """
 
 import logging
@@ -25,9 +27,11 @@ from app.extraction.base import (
     STATUS_FAILED,
     STATUS_NOT_APPLICABLE,
     STATUS_OK,
+    STATUS_PENDING,
     ExtractionError,
     ExtractionOutcome,
     ExtractionPlugin,
+    RetryableExtractionError,
 )
 from app.extraction.llm_recipe import extract_recipe_with_llm
 from app.extraction.recipe import RecipePlugin
@@ -48,6 +52,16 @@ PLUGINS: dict[str, ExtractionPlugin] = {
 LLM_EXTRACTORS: dict[str, Callable[[dict[str, Any], LLMProvider], BaseModel]] = {
     "recipes": extract_recipe_with_llm,
 }
+
+
+def initial_status(category: str) -> str:
+    """
+    Return the status a freshly uploaded (or re-queued) item of this category gets.
+
+    "pending" if a plugin exists (the worker will extract it), otherwise
+    "not_applicable" at once: there is nothing to wait for.
+    """
+    return STATUS_PENDING if category in PLUGINS else STATUS_NOT_APPLICABLE
 
 
 def run_extraction(
@@ -98,6 +112,11 @@ def _llm_fallback(
         return ExtractionOutcome(status=STATUS_FAILED, error=script_error)
     try:
         return ExtractionOutcome(status=STATUS_OK, data=extractor(snapshot, provider))
+    except RetryableExtractionError as error:
+        # Same "failed" result, but flagged so the worker may try again.
+        return ExtractionOutcome(
+            status=STATUS_FAILED, error=f"{script_error} {error}", retryable=True
+        )
     except ExtractionError as error:
         return ExtractionOutcome(status=STATUS_FAILED, error=f"{script_error} {error}")
     except Exception:

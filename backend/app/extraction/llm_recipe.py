@@ -14,7 +14,7 @@ import logging
 import re
 from typing import Any
 
-from app.extraction.base import ExtractionError
+from app.extraction.base import ExtractionError, RetryableExtractionError
 from app.extraction.recipe import Recipe, recipe_from_node
 from app.llm.base import LLMProvider
 
@@ -82,8 +82,9 @@ def extract_recipe_with_llm(snapshot: dict[str, Any], provider: LLMProvider) -> 
         A validated `Recipe` with `source="llm"`.
 
     Raises:
-        ExtractionError: no text, provider failure, or an answer that is not a
-            valid recipe. The message is safe to show to the user.
+        RetryableExtractionError: the provider request failed (worth a retry).
+        ExtractionError: no text, or an answer that is not a valid recipe. The
+            message is safe to show to the user.
     """
     text = snapshot.get("text")
     if not isinstance(text, str) or not text.strip():
@@ -96,7 +97,8 @@ def extract_recipe_with_llm(snapshot: dict[str, Any], provider: LLMProvider) -> 
         # Network, timeout, bad key, ...: log details for us (never the key), tell
         # the client little. The item is stored as failed, the upload still works.
         logger.exception("LLM provider %s failed", getattr(provider, "name", "?"))
-        raise ExtractionError("The LLM request failed.") from None
+        # Retryable: a timeout or a network hiccup may be gone in a minute.
+        raise RetryableExtractionError("The LLM request failed.") from None
 
     if not isinstance(answer, str):
         raise ExtractionError("The LLM answer was not text.")

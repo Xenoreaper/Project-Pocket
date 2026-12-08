@@ -120,8 +120,9 @@ class SavedItem(SQLModel, table=True):
     updated_at: NaiveDatetime
     # When the server last accepted a newer version of this item.
     synced_at: NaiveDatetime = Field(default_factory=utc_now)
-    # Result of the extraction plugin (app/extraction): "ok", "failed" or
-    # "not_applicable". NULL only for rows saved before extraction existed.
+    # Result of the extraction plugin (app/extraction): "pending" (queued for the
+    # background worker), "ok", "failed" or "not_applicable". NULL only for rows
+    # saved before extraction existed; the worker queues those once at startup.
     extraction_status: str | None = None
     # The validated result as JSON (camelCase, like the API), set only if "ok".
     # `none_as_null` stores a real SQL NULL instead of the JSON text "null".
@@ -130,3 +131,10 @@ class SavedItem(SQLModel, table=True):
     )
     # A short message for the user, set only if "failed".
     extraction_error: str | None = None
+    # How many extraction attempts already failed for a retryable reason (an LLM
+    # request error). NULL means none; the worker gives up after a fixed number.
+    extraction_attempts: int | None = None
+    # Retry schedule: a "pending" item is not picked up before this time (naive
+    # UTC). NULL means "as soon as possible". Stored in the database, not in memory,
+    # so a restart does not forget when to retry.
+    extraction_next_attempt_at: NaiveDatetime | None = None
