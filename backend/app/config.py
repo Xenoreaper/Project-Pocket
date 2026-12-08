@@ -89,6 +89,13 @@ class Settings(BaseSettings):
     ldap_id_attribute: str = "uid"
     ldap_display_name_attribute: str = "cn"
 
+    # Manual Mealie export from the web app. Both values are empty by default,
+    # which disables the "Send to Mealie" button's backend call. The URL is the
+    # instance root, e.g. https://mealie.example.org (with or without "/api").
+    mealie_url: str = ""
+    # SECRET: a Mealie API token from the user's Mealie settings. Never in the repo.
+    mealie_token: str = ""
+
     @model_validator(mode="after")
     def _check_oidc_settings(self) -> "Settings":
         """
@@ -121,6 +128,39 @@ class Settings(BaseSettings):
         if bool(self.ldap_bind_dn) != bool(self.ldap_bind_password):
             raise ValueError("Set POCKET_LDAP_BIND_DN and POCKET_LDAP_BIND_PASSWORD together.")
         return self
+
+    @model_validator(mode="after")
+    def _check_mealie_settings(self) -> "Settings":
+        """
+        Refuse a half-configured Mealie export, and a URL that is not http(s).
+
+        Without the pair check, a forgotten token would turn the "Send to Mealie"
+        button into a confusing 503. The scheme check keeps a typo such as
+        "mealie.example.org" from becoming a relative URL inside httpx.
+        """
+        if bool(self.mealie_url) != bool(self.mealie_token):
+            raise ValueError("Set POCKET_MEALIE_URL and POCKET_MEALIE_TOKEN together.")
+        if self.mealie_url and not self.mealie_url.startswith(("http://", "https://")):
+            raise ValueError("POCKET_MEALIE_URL must start with http:// or https://.")
+        return self
+
+    @property
+    def mealie_enabled(self) -> bool:
+        """Return whether a manual Mealie push is configured."""
+        return bool(self.mealie_url and self.mealie_token)
+
+    @property
+    def mealie_api_base(self) -> str:
+        """
+        Return the Mealie API root, e.g. "https://mealie.example.org/api".
+
+        Accepts the instance URL with or without a trailing slash and with or
+        without "/api", because both are easy to copy from a browser.
+        """
+        base = self.mealie_url.strip().rstrip("/")
+        if base.endswith("/api"):
+            base = base[: -len("/api")]
+        return f"{base}/api"
 
     @property
     def ldap_enabled(self) -> bool:

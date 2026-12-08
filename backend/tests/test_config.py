@@ -40,3 +40,37 @@ def test_cors_origins_are_split_and_trimmed() -> None:
         "http://localhost:5173",
         "http://localhost:3000",
     ]
+
+
+def test_mealie_is_disabled_by_default() -> None:
+    """Without URL and token the push action is off; downloads still work."""
+    settings = Settings(_env_file=None)
+
+    assert settings.mealie_enabled is False
+
+
+def test_mealie_api_base_accepts_the_common_url_forms() -> None:
+    """Copying the URL with a trailing slash or with /api must both work."""
+    base = "https://mealie.example.org"
+
+    for url in (base, f"{base}/", f"{base}/api", f"{base}/api/"):
+        settings = Settings(_env_file=None, mealie_url=url, mealie_token="secret")
+        assert settings.mealie_api_base == f"{base}/api"
+
+
+def test_mealie_needs_both_url_and_token() -> None:
+    """A forgotten half of the pair is refused at startup, not on first use."""
+    import pytest
+
+    with pytest.raises(ValueError, match="POCKET_MEALIE_URL"):
+        Settings(_env_file=None, mealie_url="https://mealie.example.org")
+    with pytest.raises(ValueError, match="POCKET_MEALIE_URL"):
+        Settings(_env_file=None, mealie_token="secret")
+
+
+def test_mealie_url_must_be_absolute() -> None:
+    """A URL without a scheme would become a relative httpx URL."""
+    import pytest
+
+    with pytest.raises(ValueError, match="http"):
+        Settings(_env_file=None, mealie_url="mealie.example.org", mealie_token="secret")

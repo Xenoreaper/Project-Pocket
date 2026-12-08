@@ -392,3 +392,166 @@ def test_recipe_endpoint_requires_login(client: TestClient, anna: Headers) -> No
     created = client.post("/api/items", json=recipe_page(), headers=anna).json()
 
     assert client.get(f"/api/items/{created['id']}/recipe").status_code == 401
+
+
+# --------------------------------------------------------------------------- #
+# Exports
+# --------------------------------------------------------------------------- #
+
+
+def test_mealie_export_downloads_schema_org_json(client: TestClient, anna: Headers) -> None:
+    """The download is an attachment and carries the recipe's schema.org fields."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    response = client.get(f"/api/items/{created['id']}/export/mealie", headers=anna)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="tomato-soup.mealie.json"'
+    )
+    body = response.json()
+    assert body["@type"] == "Recipe"
+    assert body["name"] == "Tomato Soup"
+    assert body["recipeIngredient"] == ["1 kg tomatoes"]
+    assert body["recipeInstructions"] == [{"@type": "HowToStep", "text": "Simmer."}]
+    # The source page and the item's tags survive the export.
+    assert body["url"] == "https://example.com/soup"
+    assert body["keywords"] == "quick"
+
+
+def test_csv_export_downloads_one_row(client: TestClient, anna: Headers) -> None:
+    """The CSV download is an attachment with a header row and one data row."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    response = client.get(f"/api/items/{created['id']}/export/csv", headers=anna)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == 'attachment; filename="tomato-soup.csv"'
+    lines = response.text.splitlines()
+    assert lines[0].startswith("name,description,")
+    assert len(lines) == 2
+    assert lines[1].startswith("Tomato Soup,")
+
+
+def test_export_without_a_recipe_is_a_conflict(client: TestClient, anna: Headers) -> None:
+    """An item without a successful extraction explains why it cannot be exported."""
+    created = client.post("/api/items", json=page(), headers=anna).json()
+
+    for path in ("export/mealie", "export/csv"):
+        response = client.get(f"/api/items/{created['id']}/{path}", headers=anna)
+        assert response.status_code == 409
+        assert "no extracted recipe" in response.json()["detail"]
+
+    push = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
+    assert push.status_code == 409
+
+
+def test_exports_of_another_user_are_not_found(
+    client: TestClient, anna: Headers, ben: Headers
+) -> None:
+    """Ben gets a 404 for Anna's item on every export path."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    assert client.get(f"/api/items/{created['id']}/export/mealie", headers=ben).status_code == 404
+    assert client.get(f"/api/items/{created['id']}/export/csv", headers=ben).status_code == 404
+    assert client.post(f"/api/items/{created['id']}/export/mealie", headers=ben).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("get", "export/mealie"), ("get", "export/csv"), ("post", "export/mealie")],
+)
+def test_export_endpoints_require_login(
+    client: TestClient, anna: Headers, method: str, path: str
+) -> None:
+    """Downloads and the push are protected like the other item endpoints."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    response = getattr(client, method)(f"/api/items/{created['id']}/{path}")
+    assert response.status_code == 401
+
+
+def test_push_without_mealie_configuration_is_unavailable(
+    client: TestClient, anna: Headers
+) -> None:
+    """An unconfigured server answers 503 instead of trying to reach Mealie."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    response = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
+
+    assert response.status_code == 503
+    assert "not configured" in response.json()["detail"]
+
+
+def test_push_returns_mealies_slug(
+    client: TestClient,
+    anna: Headers,
+    use_settings: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured server forwards the export and reports the created slug."""
+    use_settings(mealie_url="https://mealie.example.org", mealie_token="secret")
+    sent: dict[str, Any] = {}
+
+    def fake_push(settings, recipe, *, source_url=None, transport=None):
+        sent["settings"] = settings
+        sent["recipe"] = recipe
+        sent["source_url"] = source_url
+        return "tomato-soup"
+
+    monkeypatch.setattr(items_module, "push_recipe", fake_push)
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    response = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
+
+    assert response.status_code == 200
+    assert response.json() == {"slug": "tomato-soup"}
+    assert sent["recipe"]["name"] == "Tomato Soup"
+    assert sent["source_url"] == "https://example.com/soup"
+
+
+def test_push_reports_a_mealie_failure_as_bad_gateway(
+    client: TestClient,
+    anna: Headers,
+    use_settings: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refusal from Mealie becomes a 502 with its safe message."""
+    use_settings(mealie_url="https://mealie.example.org", mealie_token="secret")
+
+    def failing_push(*_args, **_kwargs):
+        raise items_module.MealieError("Mealie could not be reached.")
+
+    monkeypatch.setattr(items_module, "push_recipe", failing_push)
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+
+    response = client.post(f"/api/items/{created['id']}/export/mealie", headers=anna)
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Mealie could not be reached."
+
+
+def test_export_of_an_outdated_stored_recipe_is_a_conflict(
+    client: TestClient, anna: Headers, engine: Engine
+) -> None:
+    """A stored recipe that no longer fits the model is not exported as garbage."""
+    created = client.post("/api/items", json=recipe_page(), headers=anna).json()
+    with Session(engine) as session:
+        stored = session.exec(select(SavedItem)).one()
+        stored.extraction_data = {"unexpected": "shape"}
+        session.add(stored)
+        session.commit()
+
+    response = client.get(f"/api/items/{created['id']}/export/mealie", headers=anna)
+
+    assert response.status_code == 409
+    assert "outdated" in response.json()["detail"]
+
+
+def test_export_of_an_unknown_item_is_not_found(client: TestClient, anna: Headers) -> None:
+    """A missing ID gets the same 404 as another user's item on every export path."""
+    assert client.get("/api/items/unknown/export/mealie", headers=anna).status_code == 404
+    assert client.get("/api/items/unknown/export/csv", headers=anna).status_code == 404
+    assert client.post("/api/items/unknown/export/mealie", headers=anna).status_code == 404
