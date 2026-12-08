@@ -9,9 +9,10 @@
  * The sync itself runs in the background worker (`lib/sync.ts`), so closing the
  * popup does not stop it.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
 import type { ServerConnection } from "../../lib/connection";
+import { getAutoSync } from "../../lib/auto-sync";
 import { describeSync, requestSync } from "../../lib/sync";
 
 /** Props from `App`, which loads the connection together with the pages. */
@@ -30,7 +31,13 @@ function openSettings(): void {
 /** Render the status line and, when connected, the sync controls. */
 export default function ConnectionStatus({ connection, unsyncedCount }: ConnectionStatusProps) {
   const [syncing, setSyncing] = useState(false);
+  const [autoSync, setAutoSync] = useState(false);
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
+
+  // Read the setting for the small "Auto sync is on" hint.
+  useEffect(() => {
+    void getAutoSync().then(setAutoSync, () => undefined);
+  }, []);
 
   /** Ask the background worker to sync and show its summary. */
   async function handleSync(): Promise<void> {
@@ -79,6 +86,7 @@ export default function ConnectionStatus({ connection, unsyncedCount }: Connecti
             : `${unsyncedCount} ${unsyncedCount === 1 ? "page" : "pages"} to sync`}
         </span>
       </p>
+      {autoSync && <p className="muted">Auto sync is on.</p>}
       {result && (
         <p className={result.failed ? "error" : "success"} role="status">
           {result.text}

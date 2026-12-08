@@ -43,6 +43,17 @@ unsynced (`setSyncState` compares `updatedAt`, which therefore always increases)
 all pages to "not synced", because the next login may be another server or account. Deletions are
 not synced yet (backlog).
 
+**Addendum 2026-12-08 (#18): automatic sync.** Sync is no longer only a button. While connected and
+with the setting "Sync automatically" on (default on), the background worker starts `runSync()`
+about 3 seconds after a page was saved or edited (the delay restarts on every change, so five quick
+saves give one run; if pages change during a run, the run is repeated up to 3 times) and every 15
+minutes through `browser.alarms` (new permission `alarms`). It is still safe for the reasons above:
+upload is per page, the newest edit wins, a stopped run loses nothing and a repeat is harmless.
+Saving never waits for the sync and never fails because of it; offline, logged out or switched
+off, nothing is attempted. An automatic run never opens a login window: an expired login ends the
+run and the popup shows it. The trigger is a storage listener (not a call in the save flow) so that
+saves and popup edits are covered by one rule.
+
 ### 3. Long-lived logins in the clients
 
 A Keycloak refresh token dies with Keycloak's session (30 idle minutes), which logged the extension

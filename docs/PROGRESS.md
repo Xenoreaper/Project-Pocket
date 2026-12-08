@@ -72,11 +72,13 @@ pocket.
 - [x] Extension sync button with retry and conflict handling (no data loss offline) (tested in
       Chromium and Firefox against the home server)
 - [x] Web app login (local, Keycloak and LDAP) and item list (#3, PR #28)
+- [x] Automatic sync after saving and every 15 minutes, setting "Sync automatically" (#18; browser
+      check by the humans pending)
 - [x] M2 documentation: ADR 0006 for accounts and sync, `ARCHITECTURE.md` updated (#4)
 
 **Acceptance criteria:**
 
-- Saving a page still works offline and without an account; sync is an explicit user action.
+- Saving a page still works offline and without an account; sync is optional and never blocks a save (automatic since #18).
 - The extension can be linked to a self-hosted server with its URL and an account.
 - Without Keycloak configuration, the whole stack works with local accounts only.
 - With `POCKET_AUTH_PROVIDER=ldap`, users log in with their directory password; local accounts and

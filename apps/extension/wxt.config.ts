@@ -29,7 +29,10 @@ export default defineConfig({
     // M2 adds:
     // - identity: opens Keycloak's login page in a separate browser window
     //   (identity.launchWebAuthFlow) and catches the redirect back.
-    permissions: ["storage", "contextMenus", "activeTab", "scripting", "identity"],
+    // Automatic sync adds:
+    // - alarms: a repeating timer (every 15 minutes) that retries pending
+    //   pages; available in Chrome and Firefox MV3, no extra install warning.
+    permissions: ["storage", "contextMenus", "activeTab", "scripting", "identity", "alarms"],
 
     // Access to the Pocket server (and Keycloak) is optional: the browser asks
     // the user when they connect, and only for that one address. The patterns
