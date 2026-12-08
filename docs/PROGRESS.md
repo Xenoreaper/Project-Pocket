@@ -96,6 +96,9 @@ Goal: script-based extraction first, LLM only as a validated fallback.
 - [x] Pydantic validation of extracted recipes (#6)
 - [ ] LLM provider interface implementation (at least one provider) behind a config flag
 - [ ] Tests with saved HTML fixtures; LLM mocked, no network
+- [x] Background extraction: upload answers at once, an in-process worker extracts, retries for
+      failed LLM requests, backfill, `POST /api/items/{id}/extract` (#43, ADR 0008; manual server
+      check open)
 
 **Acceptance criteria:**
 

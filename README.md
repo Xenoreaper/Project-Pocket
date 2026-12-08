@@ -367,6 +367,19 @@ The answer must pass the same validation as script-extracted recipes; otherwise 
 as `failed` with a reason. Recipes from the LLM carry `"source": "llm"`. A half-finished setup
 (provider without URL or model) stops the backend at startup.
 
+### Extraction runs in the background
+
+Uploading a page only stores it; the item shows "Extracting…" (status `pending`) until a worker
+thread inside the backend has read it. A slow LLM therefore never blocks the sync. The queue is the
+database, so a restart of the server loses nothing, and pages synced before extraction existed are
+queued at startup. If the LLM request itself fails (timeout, network), the worker tries again twice
+(after 30 s and after 60 s); "no recipe" is final. In the web app, a failed item has a "Try again"
+button (`POST /api/items/{id}/extract`). Optional settings in `.env`:
+
+    POCKET_EXTRACTION_WORKER_ENABLED=true     # false: pages stay pending (debugging only)
+    POCKET_EXTRACTION_POLL_SECONDS=2          # how often the worker looks for new pages
+    POCKET_EXTRACTION_RETRY_BASE_SECONDS=30   # delay before the first retry; doubles each time
+
 ## Keycloak login (optional)
 
 Pocket works with its own local accounts. If you already run Keycloak, users can log in with it
