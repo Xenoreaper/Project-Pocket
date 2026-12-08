@@ -4,13 +4,16 @@
  * It decides which view to show, with plain React state (no router library):
  * - a Keycloak callback in the URL (`?code=...&state=...`) is finished first;
  * - without a session the login screen is shown;
- * - with a session the list of synced pages is shown, plus a logout button.
+ * - with a session the list of synced pages is shown, plus a logout button;
+ *   "Details" on a card switches to the detail view of that item.
  *
  * The session is kept in React state and mirrored to localStorage
  * (see `session.ts` for why).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import BackendStatus from "./BackendStatus";
+import type { SyncedItem } from "@project-pocket/shared/api";
+import ItemDetail from "./ItemDetail";
 import ItemList from "./ItemList";
 import LoginView from "./LoginView";
 import { completeKeycloakLogin, isLoginCallback } from "./oidc";
@@ -25,6 +28,10 @@ interface AppProps {
 export default function App({ navigate }: AppProps) {
   // The lazy initializer runs once and reads a login from an earlier visit.
   const [session, setSession] = useState<Session | null>(() => loadSession());
+  // The view: null = the list, an item = its detail view. The list's page
+  // (offset) is kept here too, so "Back" returns to the page the user left.
+  const [openItem, setOpenItem] = useState<SyncedItem | null>(null);
+  const [listOffset, setListOffset] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   // True while we finish a Keycloak login after the redirect back.
   const [finishing, setFinishing] = useState(() => isLoginCallback(window.location.search));
@@ -80,6 +87,8 @@ export default function App({ navigate }: AppProps) {
       // that was refused for another reason does not stay valid for 30 days.
       if (sessionRef.current) void endSession(sessionRef.current);
       updateSession(null);
+      setOpenItem(null);
+      setListOffset(0);
       setNotice(message);
     },
     [updateSession],
@@ -89,6 +98,8 @@ export default function App({ navigate }: AppProps) {
   function logout() {
     const ending = sessionRef.current;
     updateSession(null);
+    setOpenItem(null);
+    setListOffset(0);
     setNotice(null);
     if (ending) void endSession(ending);
   }
@@ -122,7 +133,23 @@ export default function App({ navigate }: AppProps) {
             <BackendStatus />
           </>
         )}
-        {!finishing && session && <ItemList getToken={getToken} onExpired={expire} />}
+        {!finishing && session && openItem && (
+          <ItemDetail
+            item={openItem}
+            getToken={getToken}
+            onExpired={expire}
+            onBack={() => setOpenItem(null)}
+          />
+        )}
+        {!finishing && session && !openItem && (
+          <ItemList
+            getToken={getToken}
+            onExpired={expire}
+            offset={listOffset}
+            onOffsetChange={setListOffset}
+            onOpen={setOpenItem}
+          />
+        )}
       </main>
 
       <footer className="muted">Pocket web app · FastAPI backend</footer>
