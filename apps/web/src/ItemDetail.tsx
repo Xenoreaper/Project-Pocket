@@ -54,7 +54,16 @@ function RecipeSection({ recipe }: { recipe: Recipe }) {
   return (
     <section className="recipe" aria-label="Recipe">
       <h3>{recipe.name}</h3>
-      {image && <img className="recipe-image" src={image} alt={recipe.name} />}
+      {/* The image sits on a third-party site: send no Referer and load it lazily. */}
+      {image && (
+        <img
+          className="recipe-image"
+          src={image}
+          alt={recipe.name}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+        />
+      )}
       {recipe.description && <p>{recipe.description}</p>}
       {facts.length > 0 && (
         <dl className="facts">

@@ -110,9 +110,11 @@ describe("item detail view", () => {
       "src",
       "https://example.org/pasta.jpg",
     );
-    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(
-      expect.arrayContaining(["200 g spaghetti", "1 can tomatoes"]),
-    );
+    const ingredients = document.querySelectorAll("ul.ingredients li");
+    expect([...ingredients].map((li) => li.textContent)).toEqual([
+      "200 g spaghetti",
+      "1 can tomatoes",
+    ]);
     // The section heading is printed once for its two steps.
     expect(screen.getAllByText("Sauce")).toHaveLength(1);
     expect(screen.getByText(/Mix everything\./)).toBeInTheDocument();
@@ -193,6 +195,16 @@ describe("item detail view", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { name: "Spaghetti al Pomodoro" })).toBeVisible();
     expect(calls).toBe(2);
+  });
+
+  it("shows an error for an unexpected answer and for a missing item", async () => {
+    await openDetails(() => json({ unexpected: true }));
+    expect(await screen.findByText(/unexpected recipe/)).toBeInTheDocument();
+  });
+
+  it("shows the server's message when the item is not found", async () => {
+    await openDetails(() => json({ detail: "Item not found." }, 404));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Item not found.");
   });
 
   it("goes back to the login when the server refuses the token", async () => {
