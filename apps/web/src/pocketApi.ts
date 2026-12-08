@@ -9,14 +9,17 @@
 import {
   API_ROUTES,
   apiErrorMessage,
+  csvExportRoute,
   isAuthConfig,
   isItemFacets,
   isItemListResponse,
   isLoginResponse,
   extractRoute,
+  isMealiePushResponse,
   itemRoute,
   isRecipeResponse,
   isSyncedItem,
+  mealieExportRoute,
   recipeRoute,
   type AuthConfig,
   type Credentials,
@@ -24,6 +27,7 @@ import {
   type ItemListResponse,
   type ItemUpdate,
   type LoginResponse,
+  type MealiePushResponse,
   type Recipe,
   type RecipeResponse,
   type SyncedItem,
@@ -301,6 +305,88 @@ export async function saveRecipe(
   }
   if (!isRecipeResponse(body)) {
     throw new ApiError("The server sent an unexpected recipe.", 0);
+  }
+  return body;
+}
+
+/** A downloaded file: its bytes and the name the server suggested. */
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string;
+}
+
+/**
+ * Read the file name from a `Content-Disposition` header.
+ *
+ * The backend always sends `attachment; filename="..."`. A missing or unusual
+ * header falls back to the caller's name, so the browser never saves a file
+ * called "download".
+ */
+function filenameFrom(header: string | null, fallback: string): string {
+  const match = header?.match(/filename="([^"]+)"/i);
+  return match?.[1] ?? fallback;
+}
+
+/**
+ * Download one exported recipe file.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures, e.g. 409 when the item has no recipe
+ */
+async function download(
+  path: string,
+  token: string,
+  fallbackName: string,
+): Promise<DownloadedFile> {
+  let response: Response;
+  try {
+    response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new ApiError("The server could not be reached.", 0);
+  }
+  if (response.status === 401) throw new AuthExpiredError();
+  if (!response.ok) {
+    // An error body is small JSON; the successful body is a file and stays a blob.
+    throw new ApiError(apiErrorMessage(response.status, await readJson(response)), response.status);
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFrom(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
+/** `GET /api/items/{id}/export/mealie`: the recipe as Mealie-compatible JSON. */
+export async function downloadMealieExport(token: string, itemId: string): Promise<DownloadedFile> {
+  return download(mealieExportRoute(itemId), token, "recipe.mealie.json");
+}
+
+/** `GET /api/items/{id}/export/csv`: one recipe as a CSV file. */
+export async function downloadRecipeCsv(token: string, itemId: string): Promise<DownloadedFile> {
+  return download(csvExportRoute(itemId), token, "recipe.csv");
+}
+
+/**
+ * `POST /api/items/{id}/export/mealie`: send the recipe to the server's Mealie.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError when Mealie is not configured (503) or refuses the recipe (502)
+ */
+export async function sendRecipeToMealie(
+  token: string,
+  itemId: string,
+): Promise<MealiePushResponse> {
+  let body: unknown;
+  try {
+    body = await request(mealieExportRoute(itemId), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isMealiePushResponse(body)) {
+    throw new ApiError("The server sent an unexpected Mealie answer.", 0);
   }
   return body;
 }

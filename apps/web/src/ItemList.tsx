@@ -13,9 +13,19 @@
  */
 import type { ItemFacets, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
+import { saveBlob } from "./download";
 import { formatDate, safeHref, siteOf } from "./itemFormat";
 import ItemFilters from "./ItemFilters";
-import { AuthExpiredError, fetchFacets, fetchItems, hasFilters, type ItemQuery } from "./pocketApi";
+import {
+  AuthExpiredError,
+  downloadMealieExport,
+  downloadRecipeCsv,
+  fetchFacets,
+  fetchItems,
+  hasFilters,
+  sendRecipeToMealie,
+  type ItemQuery,
+} from "./pocketApi";
 
 /** How many items one page shows. */
 export const PAGE_SIZE = 20;
@@ -43,6 +53,25 @@ type ListState =
   | { status: "ok"; items: SyncedItem[]; total: number }
   | { status: "error"; message: string };
 
+/** Which export action is running, so its button can show a busy label. */
+type ExportAction = "json" | "csv" | "push";
+
+/** The export that is currently running, if any. */
+interface RunningExport {
+  itemId: string;
+  action: ExportAction;
+}
+
+/** One line of feedback below an item, after an export action. */
+interface ActionNotice {
+  itemId: string;
+  message: string;
+  isError: boolean;
+}
+
+/** Default message if something other than an Error was thrown. */
+const UNKNOWN_EXPORT_ERROR = "The export failed.";
+
 /**
  * Does this item get a status badge? Only failed (red), still being extracted
  * (blue) and never extracted (grey) do.
@@ -68,6 +97,10 @@ export default function ItemList({
   const [state, setState] = useState<ListState>({ status: "loading" });
   // Incrementing this re-runs the effect: the Retry button.
   const [attempt, setAttempt] = useState(0);
+  // The running export, if any. All export buttons are disabled meanwhile, so a
+  // double click cannot send the same recipe to Mealie twice.
+  const [running, setRunning] = useState<RunningExport | null>(null);
+  const [notice, setNotice] = useState<ActionNotice | null>(null);
   // The categories and tags for the filter selects. Optional: if loading them
   // fails the list still works, the selects just stay empty.
   const [facets, setFacets] = useState<ItemFacets | null>(null);
@@ -139,6 +172,48 @@ export default function ItemList({
     setAttempt((value) => value + 1);
   }
 
+  /**
+   * Run one export action for an item and report the result.
+   *
+   * Downloads save a file; the push shows the slug Mealie assigned. A 401 ends
+   * the session like everywhere else (the parent shows the login screen).
+   */
+  async function runExport(item: SyncedItem, action: ExportAction) {
+    setRunning({ itemId: item.id, action });
+    setNotice(null);
+    try {
+      const token = await getToken();
+      if (action === "json") {
+        const file = await downloadMealieExport(token, item.id);
+        saveBlob(file.blob, file.filename);
+        setNotice({ itemId: item.id, message: "Mealie JSON downloaded.", isError: false });
+      } else if (action === "csv") {
+        const file = await downloadRecipeCsv(token, item.id);
+        saveBlob(file.blob, file.filename);
+        setNotice({ itemId: item.id, message: "CSV downloaded.", isError: false });
+      } else {
+        const result = await sendRecipeToMealie(token, item.id);
+        setNotice({
+          itemId: item.id,
+          message: `Saved to Mealie as "${result.slug}".`,
+          isError: false,
+        });
+      }
+    } catch (error) {
+      if (error instanceof AuthExpiredError) {
+        onExpired(error.message);
+        return;
+      }
+      setNotice({
+        itemId: item.id,
+        message: error instanceof Error ? error.message : UNKNOWN_EXPORT_ERROR,
+        isError: true,
+      });
+    } finally {
+      setRunning(null);
+    }
+  }
+
   // The filter bar stays on screen while the list loads, so the user's typing
   // and focus are not lost; only the part below it changes.
   return (
@@ -189,6 +264,14 @@ export default function ItemList({
         <ul className="items">
           {items.map((item) => {
             const href = safeHref(item.url);
+            // Only a recipe the server has ("ok" = extracted, "done" = edited by the
+            // user) can be exported; the backend answers 409 for the others, so the
+            // buttons are hidden instead.
+            const canExport = item.extractionStatus === "ok" || item.extractionStatus === "done";
+            const itemNotice = notice?.itemId === item.id ? notice : null;
+            // Every action waits while one runs, but only the active button says so.
+            const isBusy = running !== null;
+            const activeAction = running?.itemId === item.id ? running.action : null;
             return (
               <li key={item.id} className={`card item${showsBadge(item) ? " has-badge" : ""}`}>
                 {/* "ok" and "not_applicable" show nothing; only problems and waiting are flagged. */}
@@ -221,6 +304,42 @@ export default function ItemList({
                     </li>
                   ))}
                 </ul>
+                {canExport && (
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={isBusy}
+                      onClick={() => void runExport(item, "json")}
+                    >
+                      {activeAction === "json" ? "Downloading…" : "Mealie JSON"}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={isBusy}
+                      onClick={() => void runExport(item, "csv")}
+                    >
+                      {activeAction === "csv" ? "Downloading…" : "CSV"}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={isBusy}
+                      onClick={() => void runExport(item, "push")}
+                    >
+                      {activeAction === "push" ? "Sending…" : "Send to Mealie"}
+                    </button>
+                  </div>
+                )}
+                {itemNotice && (
+                  <p
+                    className={itemNotice.isError ? "error" : "muted"}
+                    role={itemNotice.isError ? "alert" : "status"}
+                  >
+                    {itemNotice.message}
+                  </p>
+                )}
                 <button
                   type="button"
                   className="secondary open-item"

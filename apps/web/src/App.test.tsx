@@ -3,7 +3,7 @@
  * the Keycloak redirect. Every test replaces `fetch` with a fake (see
  * `test-helpers.ts`), so nothing touches the network.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import App from "./App";
 import { PAGE_SIZE } from "./ItemList";
@@ -37,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("login with username and password", () => {
@@ -401,5 +402,190 @@ describe("login with Keycloak", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /Keycloak refused the login: Denied/,
     );
+  });
+});
+
+describe("recipe export actions", () => {
+  /**
+   * Replace the browser APIs that a download needs.
+   *
+   * jsdom has no object URLs and does not navigate on a link click, so tests
+   * capture the suggested file name instead of saving anything.
+   */
+  function stubDownloads() {
+    Object.defineProperty(URL, "createObjectURL", {
+      value: vi.fn(() => "blob:fake"),
+      configurable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    const savedNames: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      savedNames.push(this.download);
+    });
+    return savedNames;
+  }
+
+  /** A file response with the headers the backend sets for a download. */
+  function file(filename: string, type: string, body: string): Response {
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": type,
+        "Content-Disposition": `attachment; filename="${filename}"`,
+      },
+    });
+  }
+
+  it("offers the actions only for items that have a recipe (ok or edited)", async () => {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () =>
+        json({
+          items: [
+            makeItem({ id: "ok", title: "Recipe", extractionStatus: "ok" }),
+            makeItem({ id: "edited", title: "Edited recipe", extractionStatus: "done" }),
+            makeItem({ id: "no", title: "Not a recipe", extractionStatus: null }),
+          ],
+          total: 3,
+        }),
+    });
+    render(<App />);
+
+    const recipe = (await screen.findByText("Recipe")).closest("li");
+    const edited = screen.getByText("Edited recipe").closest("li");
+    const other = screen.getByText("Not a recipe").closest("li");
+    expect(
+      within(recipe as HTMLElement).getByRole("button", { name: "Mealie JSON" }),
+    ).toBeVisible();
+    expect(within(recipe as HTMLElement).getByRole("button", { name: "CSV" })).toBeVisible();
+    expect(
+      within(recipe as HTMLElement).getByRole("button", { name: "Send to Mealie" }),
+    ).toBeVisible();
+    // A recipe the user edited has status "done" and is exportable too.
+    expect(within(edited as HTMLElement).getByRole("button", { name: "CSV" })).toBeVisible();
+    // The "Details" button (#10) stays; only the export buttons are missing.
+    expect(within(other as HTMLElement).queryByRole("button", { name: "CSV" })).toBeNull();
+    expect(
+      within(other as HTMLElement).queryByRole("button", { name: "Send to Mealie" }),
+    ).toBeNull();
+  });
+
+  it("downloads the Mealie JSON with the server's file name", async () => {
+    storePocketSession();
+    const savedNames = stubDownloads();
+    const fetchMock = installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "GET /api/items/a/export/mealie": () =>
+        file("tomato-soup.mealie.json", "application/json", '{"@type":"Recipe"}'),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Mealie JSON" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Mealie JSON downloaded.");
+    expect(savedNames).toEqual(["tomato-soup.mealie.json"]);
+    const call = fetchMock.mock.calls.find(([url]) => url === "/api/items/a/export/mealie");
+    expect(headerOf(call?.[1], "Authorization")).toBe("Bearer pkt_stored");
+  });
+
+  it("downloads the CSV of a recipe", async () => {
+    storePocketSession();
+    const savedNames = stubDownloads();
+    installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "GET /api/items/a/export/csv": () => file("tomato-soup.csv", "text/csv", "name\r\nSoup\r\n"),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "CSV" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("CSV downloaded.");
+    expect(savedNames).toEqual(["tomato-soup.csv"]);
+  });
+
+  it("sends the recipe to Mealie and shows the created slug", async () => {
+    storePocketSession();
+    const fetchMock = installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "POST /api/items/a/export/mealie": () => json({ slug: "tomato-soup" }),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send to Mealie" }));
+
+    expect(await screen.findByText(/Saved to Mealie as "tomato-soup"/)).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) => url === "/api/items/a/export/mealie" && init?.method === "POST",
+    );
+    expect(headerOf(call?.[1], "Authorization")).toBe("Bearer pkt_stored");
+  });
+
+  it("shows why Mealie refused the push", async () => {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "POST /api/items/a/export/mealie": () =>
+        json({ detail: "Mealie is not configured on this server." }, 503),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send to Mealie" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Mealie is not configured on this server.",
+    );
+  });
+
+  it("returns to the login when an export is refused", async () => {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "GET /api/items/a/export/mealie": () => json({ detail: "Not authenticated" }, 401),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Mealie JSON" }));
+
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
+  });
+});
+
+describe("recipe export session expiry", () => {
+  it("returns to the login when the CSV download is refused", async () => {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "GET /api/items/a/export/csv": () => json({ detail: "Not authenticated" }, 401),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "CSV" }));
+
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
+  });
+
+  it("returns to the login when the Mealie push is refused", async () => {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () =>
+        json({ items: [makeItem({ id: "a", extractionStatus: "ok" })], total: 1 }),
+      "POST /api/items/a/export/mealie": () => json({ detail: "Not authenticated" }, 401),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send to Mealie" }));
+
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(localStorage.getItem("pocket.session")).toBeNull();
   });
 });

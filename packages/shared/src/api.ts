@@ -32,16 +32,37 @@ export const API_ROUTES = {
   itemExtract: "/api/items/{item_id}/extract",
   // Categories and tags the user has, for the filter selects.
   itemFacets: "/api/items/facets",
+  // `GET` downloads Mealie JSON, `POST` sends the recipe to Mealie; see `mealieExportRoute`.
+  itemMealieExport: "/api/items/{item_id}/export/mealie",
+  itemCsvExport: "/api/items/{item_id}/export/csv",
 } as const;
+
+/** Fill the `{item_id}` placeholder of a route template for one item. */
+function fillItemRoute(template: string, itemId: string): string {
+  return template.replace("{item_id}", encodeURIComponent(itemId));
+}
 
 /** Path of `PATCH /api/items/{id}` for one item. */
 export function itemRoute(itemId: string): string {
-  return API_ROUTES.item.replace("{item_id}", encodeURIComponent(itemId));
+  return fillItemRoute(API_ROUTES.item, itemId);
 }
 
 /** Path of `GET` and `PUT /api/items/{id}/recipe` for one item. */
 export function recipeRoute(itemId: string): string {
-  return API_ROUTES.itemRecipe.replace("{item_id}", encodeURIComponent(itemId));
+  return fillItemRoute(API_ROUTES.itemRecipe, itemId);
+}
+
+/**
+ * Path of the Mealie export of one item: `GET` downloads the schema.org JSON,
+ * `POST` sends the recipe to the Mealie instance configured on the server.
+ */
+export function mealieExportRoute(itemId: string): string {
+  return fillItemRoute(API_ROUTES.itemMealieExport, itemId);
+}
+
+/** Path of `GET /api/items/{id}/export/csv` for one item. */
+export function csvExportRoute(itemId: string): string {
+  return fillItemRoute(API_ROUTES.itemCsvExport, itemId);
 }
 
 /**
@@ -202,6 +223,12 @@ export interface RecipeResponse {
   error: string | null;
 }
 
+/** Response of `POST /api/items/{id}/export/mealie`: the recipe Mealie created. */
+export interface MealiePushResponse {
+  /** Mealie's URL slug of the new recipe, e.g. "tomato-soup". */
+  slug: string;
+}
+
 /** Response of `GET /api/items`: one page of results plus the total count. */
 export interface ItemListResponse {
   items: SyncedItem[];
@@ -347,6 +374,11 @@ export function isRecipeResponse(value: unknown): value is RecipeResponse {
     isNullableString(value.error) &&
     (value.recipe === null || isRecipe(value.recipe))
   );
+}
+
+/** Type guard for `POST /api/items/{id}/export/mealie`. */
+export function isMealiePushResponse(value: unknown): value is MealiePushResponse {
+  return isRecord(value) && typeof value.slug === "string" && value.slug.length > 0;
 }
 
 /** Type guard for `GET /api/items`. */

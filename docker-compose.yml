@@ -44,6 +44,11 @@ services:
       POCKET_LDAP_USER_FILTER:
       POCKET_LDAP_ID_ATTRIBUTE:
       POCKET_LDAP_DISPLAY_NAME_ATTRIBUTE:
+      # Manual Mealie export. Empty values disable the "Send to Mealie" action;
+      # downloading the Mealie JSON and CSV still works.
+      POCKET_MEALIE_URL: ${POCKET_MEALIE_URL:-}
+      # SECRET: Mealie API token, set in .env only.
+      POCKET_MEALIE_TOKEN: ${POCKET_MEALIE_TOKEN:-}
       # Optional LLM fallback for extraction; off while POCKET_LLM_PROVIDER is
       # empty. The page text is sent to POCKET_LLM_BASE_URL. See README, "LLM fallback".
       POCKET_LLM_PROVIDER: ${POCKET_LLM_PROVIDER:-}

@@ -28,6 +28,13 @@
     "/api/items/{item_id}": [
       "patch"
     ],
+    "/api/items/{item_id}/export/csv": [
+      "get"
+    ],
+    "/api/items/{item_id}/export/mealie": [
+      "get",
+      "post"
+    ],
     "/api/items/{item_id}/extract": [
       "post"
     ],
@@ -181,6 +188,14 @@
         "expiresAt",
         "token",
         "user"
+      ]
+    },
+    "MealiePushResponse": {
+      "properties": [
+        "slug"
+      ],
+      "required": [
+        "slug"
       ]
     },
     "OidcConfig": {

@@ -1,12 +1,13 @@
 """
-Exporters package (placeholder).
+Exporters package.
 
 Exports are always *derived* formats: the internal format stays JSON (recipes
-modelled after schema.org/Recipe). Planned exporters:
+modelled after schema.org/Recipe). Implemented exporters:
 
-- CSV (simple spreadsheet export, useful for every project type)
-- Mealie (recipes are pushed to a self-hosted Mealie instance via its REST API)
-- shopping lists and PDF (later)
+- `mealie.py` — one recipe as schema.org/Recipe JSON, which Mealie imports;
+- `mealie_client.py` — the manual push of that JSON to a configured Mealie;
+- `recipe_csv.py` — one row per extracted recipe for a spreadsheet.
 
-None of them is implemented in the scaffold. See docs/PROGRESS.md.
+CSV for the whole item list, shopping lists and PDF are still planned. See
+docs/PROGRESS.md (M5).
 """

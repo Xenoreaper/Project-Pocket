@@ -2,8 +2,9 @@
 
 > Status (2026-12-08): **M1 and M2 are built**: local saving, login (local, Keycloak, LDAP), sync,
 > recipe extraction from JSON-LD with an optional LLM fallback, web app with list, detail view,
-> filters. Export is planned. Solid boxes in the diagrams exist and run; dashed boxes are
-> planned. This document is updated whenever components or data flows change.
+> filters, and the recipe export (Mealie JSON, CSV, manual push to Mealie). Solid boxes in the
+> diagrams exist and run; dashed boxes are planned. This document is updated whenever components
+> or data flows change.
 
 Project Pocket has four cooperating parts:
 
@@ -32,30 +33,30 @@ flowchart LR
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: users, tokens, items)")]
         Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(DIY, lyrics planned)"]
         LLM["LLM provider interface<br/>(built) + OpenAI-compatible<br/>provider (built, off by default)"]
-        Export["Exporters<br/>CSV / Mealie<br/>(planned)"]
+        Export["Exporters<br/>recipe CSV + Mealie JSON<br/>(built, ADR 0007)"]
     end
 
-    Mealie["Mealie instance<br/>(planned)"]
+    Mealie["Mealie instance<br/>(optional, manual push)"]
 
     Ext -->|"right-click save"| Capture
     Capture -->|"metadata + bounded snapshot"| Ext
     Ext -->|"upsert by normalised URL"| Store
     Ext -->|"login, Sync now (built)"| API
     Web -->|"login, list, detail, filters (built)"| API
-    Web -.->|"export (planned)"| API
+    Web -->|"recipe export (built)"| API
     API --> Auth
     API --> DB
     API -->|"queue: status pending"| DB
     Worker -->|"polls pending items"| DB
     Worker --> Extract
     Extract -.->|"fallback only"| LLM
-    API -.-> Export
-    Export -.->|"REST API"| Mealie
+    API --> Export
+    Export -->|"POST /api/recipes/create/html-or-json"| Mealie
 
     classDef built fill:#1f3d2b,stroke:#58d68d,color:#e8e8f0;
     classDef planned fill:#2a2a36,stroke:#9a9aae,stroke-dasharray:5 5,color:#e8e8f0;
-    class Ext,Capture,Store,Web,Auth,API,DB,Extract,Worker,LLM built;
-    class Export,Mealie planned;
+    class Ext,Capture,Store,Web,Auth,API,DB,Extract,Worker,LLM,Export built;
+    class Mealie planned;
 ```
 
 Reading the diagram: the extension is useful without the server (local-first). Sync is optional and
@@ -234,11 +235,11 @@ Repeated saves are an **upsert by normalised URL** (fragment removed, query kept
 `savedAt`, tags and note stay; category, title, metadata and snapshot refresh; `updatedAt` changes.
 See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and rejected alternatives.
 
-## Main flow (built up to browsing; export planned)
+## Main flow (built)
 
-Saving, sync, background extraction (script first, optional LLM fallback) and browsing are built.
-The upload answers at once; a worker inside the backend extracts afterwards (ADR 0008). The
-export (issues #12–#14) is planned.
+Saving, sync, background extraction (script first, optional LLM fallback), browsing, recipe editing
+and the recipe export are built. The upload answers at once; a worker inside the backend extracts
+afterwards (ADR 0008).
 
 ```mermaid
 sequenceDiagram
@@ -280,10 +281,12 @@ sequenceDiagram
     User->>API: Browse, filter by category/tag
     API-->>User: Item list (served by PWA)
 
-    User->>API: Export (CSV or Mealie)
-    API->>Export: Convert internal JSON
-    Export-->>User: CSV download
-    Export->>Mealie: POST recipe (REST API)
+    User->>API: Export a recipe (Mealie JSON or CSV)
+    API->>Export: Convert internal JSON (built)
+    Export-->>User: File download
+    User->>API: Send to Mealie
+    API->>Export: Build schema.org JSON
+    Export->>Mealie: POST /api/recipes/create/html-or-json
     Mealie-->>User: Recipe in Mealie
 ```
 
@@ -320,7 +323,7 @@ leaves the server) and validates the answer with the same `Recipe` model; `Recip
 | `savedAt`, `updatedAt`              | Timestamps (UTC ISO strings)                                                        |
 | `snapshot`                          | Bounded JSON-LD + cleaned text captured from the page                               |
 | `recipe`                            | Server-side only: structured recipe (name, ingredients, steps, yield, times, image) |
-| `extractionStatus`                  | Server-side only: `pending`, `ok`, `failed` or `not_applicable`                     |
+| `extractionStatus`                  | Server-side only: `pending`, `ok`, `failed`, `not_applicable` or `done`             |
 
 CSV is an **export format only**, never the storage format.
 
@@ -341,8 +344,12 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | `GET /api/items/facets`              | built   | Categories and tags in use (filter selects)                  |
 | `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)                      |
 | `POST /api/items/{id}/extract`       | built   | Queue extraction again (owner only; answers `pending`)       |
-| `GET /api/items/export.csv`          | planned | CSV export                                                   |
-| `POST /api/items/{id}/export/mealie` | planned | Push a recipe to Mealie                                      |
+| `PATCH /api/items/{id}`              | built   | Edit tags and note (owner only)                              |
+| `PUT /api/items/{id}/recipe`         | built   | Save an edited recipe, status `done` (ADR 0009)              |
+| `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON (status `ok` or `done`)      |
+| `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie (ADR 0007)                           |
+| `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                                   |
+| `GET /api/items/export.csv`          | planned | Export the whole item list as CSV                            |
 
 ## Key design decisions
 
@@ -358,7 +365,8 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
   the LLM is only a fallback behind a provider interface (`backend/app/llm/base.py`). Tests mock it,
   never call a real API.
 - **One internal JSON model, many exporters.** Mealie/CSV/PDF are adapters, so adding an export
-  target never changes storage.
+  target never changes storage. The Mealie export is schema.org/Recipe JSON-LD, which Mealie's own
+  importer accepts; the manual push is a separate, explicitly configured action (ADR 0007).
 - **Login by configuration, never merged.** Local accounts by default; Keycloak or LDAP optional;
   users of different providers are never linked by name (ADR 0006).
 - **Sync is optional and per page.** It starts after a save, on a 15-minute timer or by button. Each page is uploaded and marked synced on its own, the newest

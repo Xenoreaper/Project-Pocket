@@ -10,21 +10,53 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 done except the Keycloak login in Firefox (#5); M3 and M4 under way.
+- **Milestone:** M2 done except the Keycloak login in Firefox (#5); M3 and M4 under way; M5 export
+  started with recipes (Mealie JSON/CSV, manual push; #12, #13).
 - **Works:** saving pages, tag filter, sorting and category management in the popup (Chromium +
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
-  from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
-  editing of recipes, tags and note in the detail view (#10, unmerged);
+  from JSON-LD with an optional LLM fallback, running in a background worker; web app with login,
+  list, detail view with recipe, search, filters and sorting; editing of recipes, tags and note
+  (#10); recipe export (Mealie JSON, CSV, "Send to Mealie") for recipes with status `ok` or `done`;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** background extraction (#43) and editing recipes (#10, builds on #43) in review; exports by the
-  teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
+- **Next:** review and merge the export pull request (`Export-and-Mealie`, already merged with `hse/main`); whole-item
+  CSV and shopping lists (#14); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
   badges (#42, #43) in a real browser, also at phone width; background extraction on the real
   server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge and the
-  discard question (#10) in a real browser, also at phone width.
+  discard question (#10) in a real browser; the export buttons together with the badges at phone
+  width; the Mealie push against a real Mealie instance.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: Mealie and CSV export of a recipe (M5)
+
+- New ADR 0007 (numbered 0005 on the branch; renumbered when merging `hse/main`).
+  One extracted recipe can be exported as **schema.org/Recipe JSON** (Mealie's importer
+  accepts it via `POST /api/recipes/create/html-or-json`) and as **CSV with one row per recipe**.
+  Both downloads are owner-only; an item without a successful extraction answers 409.
+- New **manual Mealie push**: `POST /api/items/{id}/export/mealie` sends the same JSON to the
+  configured Mealie and returns its slug. Download, CSV and push are buttons on every extracted
+  recipe in the web app list ("Mealie JSON", "CSV", "Send to Mealie").
+- Configuration: `POCKET_MEALIE_URL` + `POCKET_MEALIE_TOKEN`, both empty by default. One without the
+  other is refused at startup; the token is a secret and lives only in `.env`. `httpx` moved from
+  dev-only to a runtime dependency (it was already installed and locked; no new package).
+- Files: `backend/app/exporters/{mealie,mealie_client,recipe_csv}.py`, `backend/app/api/items.py`,
+  `backend/app/config.py`, `packages/shared/src/api.ts`,
+  `apps/web/src/{pocketApi.ts,download.ts,ItemList.tsx}`, tests in
+  `backend/tests/{test_exporters,test_items,test_config}.py`, `packages/shared/src/api.test.ts`,
+  `apps/web/src/App.test.tsx`.
+- Verified (before the merge): pytest, Ruff, Prettier, ESLint, `tsc`, Vitest and builds green on a
+  temporary toolchain. **Not verified:** the real Mealie import (no instance); the HTTP client is
+  tested with `httpx.MockTransport`.
+- Verified after merging `hse/main`: `make contract-update` and `make verify` green (backend 277
+  tests, coverage 96.7 %; Vitest shared 65, web 108, extension 205; Chrome and Firefox builds).
+- Next: M4 recipe view for a better export placement; whole-item CSV; optional bulk export.
+- Merge with `hse/main` (background extraction #43, recipe editing #10, badges #42): the export
+  code now uses main's `_owned_item` helper; `_recipe_for_export` accepts status `ok` and `done`, so
+  an edited recipe can be exported (new test); the export buttons show for both statuses; the export
+  endpoint tests run the extraction worker after the upload (`run_worker`), because the upload no
+  longer extracts.
 
 ### 2026-12-08: edit recipes, tags and note (#10)
 

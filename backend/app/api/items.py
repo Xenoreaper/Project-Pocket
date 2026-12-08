@@ -6,11 +6,12 @@ stops halfway, the pages already uploaded stay done. Every query filters by the
 logged-in user, which is what keeps pockets private.
 """
 
+import re
 import string
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import AwareDatetime, Field, ValidationError
 from sqlalchemy import func, literal, or_
 from sqlalchemy.exc import IntegrityError
@@ -18,12 +19,20 @@ from sqlmodel import Session, select
 
 from app.api.schemas import ApiModel
 from app.auth import CurrentUser, SessionDep
-from app.extraction.base import STATUS_DONE
+from app.config import Settings, get_settings
+from app.exporters.mealie import mealie_recipe_json, to_mealie_recipe
+from app.exporters.mealie_client import MealieError, MealieNotConfiguredError, push_recipe
+from app.exporters.recipe_csv import render_recipe_csv
+from app.extraction.base import STATUS_DONE, STATUS_OK
 from app.extraction.recipe import Recipe, clean_manual_recipe
 from app.extraction.worker import reset_extraction
 from app.models import SavedItem, as_utc, to_stored_utc, utc_now
 
 router = APIRouter(prefix="/items", tags=["items"])
+
+# `Depends(get_settings)` lets tests replace the settings for one test (the
+# `use_settings` fixture) and keeps the Mealie token out of the route code.
+SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 # The extension limits one page to 200,000 bytes. The margin leaves room for the
 # fields only the API has, such as the category label.
@@ -127,6 +136,14 @@ class ItemListResponse(ApiModel):
     total: int
 
 
+class MealiePushResponse(ApiModel):
+    """Result of POST /api/items/{id}/export/mealie: the recipe Mealie created."""
+
+    # Mealie's URL slug of the new recipe, e.g. "tomato-soup". The web app shows
+    # it to the user; it is not a Pocket ID.
+    slug: str
+
+
 def _to_response(item: SavedItem) -> ItemResponse:
     """Convert a database row to its API shape, restoring UTC on timestamps."""
     return ItemResponse(
@@ -170,6 +187,48 @@ def _find_item(session: Session, user_id: str, url: str) -> SavedItem | None:
     return session.exec(
         select(SavedItem).where(SavedItem.user_id == user_id, SavedItem.url == url)
     ).first()
+
+
+def _recipe_for_export(item: SavedItem) -> Recipe:
+    """
+    Return the stored recipe of an item, or refuse the export with a clear error.
+
+    Raises:
+        HTTPException: 409 if the item has no extracted recipe, or if the stored
+            JSON no longer fits the current `Recipe` model.
+    """
+    # "ok" = extracted by the script/LLM, "done" = confirmed or edited by the user.
+    if item.extraction_status not in (STATUS_OK, STATUS_DONE) or not item.extraction_data:
+        raise HTTPException(409, "This item has no extracted recipe to export.")
+    try:
+        # The stored JSON is camelCase, so `model_validate` reads it through the
+        # aliases. Re-validating also protects against an old row after a model
+        # change.
+        return Recipe.model_validate(item.extraction_data)
+    except ValidationError as error:
+        raise HTTPException(409, "The stored recipe is outdated; save the page again.") from error
+
+
+def _file_stem(name: str) -> str:
+    """
+    Turn a recipe name into a short ASCII file name for the download header.
+
+    Non-ASCII letters are dropped, because a raw umlaut in a `Content-Disposition`
+    header is not portable; an empty result falls back to "recipe".
+    """
+    stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return stem[:80] or "recipe"
+
+
+def _attachment(body: bytes, media_type: str, filename: str) -> Response:
+    """Return a response that the browser offers as a file download."""
+    return Response(
+        content=body,
+        media_type=media_type,
+        # The stem is ASCII by construction; the quoting keeps the filename a
+        # single header value.
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def _copy_payload(item: SavedItem, payload: ItemPayload) -> None:
@@ -484,6 +543,83 @@ def get_recipe(item_id: str, user: CurrentUser, session: SessionDep) -> RecipeRe
         message = "The stored recipe is outdated; save the page again."
         return RecipeResponse(status="failed", recipe=None, error=message)
     return RecipeResponse(status=item.extraction_status, recipe=recipe, error=None)
+
+
+@router.get(
+    "/{item_id}/export/mealie",
+    response_class=Response,
+    summary="Download a recipe as Mealie-compatible JSON",
+)
+def export_mealie_json(item_id: str, user: CurrentUser, session: SessionDep) -> Response:
+    """
+    Download one extracted recipe as schema.org/Recipe JSON.
+
+    Mealie's recipe importer accepts this document (paste it into its HTML/JSON
+    import, or let POST on this path send it). The file is only a derived format:
+    the stored recipe is not changed.
+
+    Raises:
+        HTTPException: 404 for a missing or foreign item; 409 if the item has no
+            usable extracted recipe (see `_recipe_for_export`).
+    """
+    item = _owned_item(session, user.id, item_id)
+    recipe = _recipe_for_export(item)
+    body = mealie_recipe_json(recipe, source_url=item.url, tags=item.tags).encode("utf-8")
+    return _attachment(body, "application/json", f"{_file_stem(recipe.name)}.mealie.json")
+
+
+@router.get(
+    "/{item_id}/export/csv",
+    response_class=Response,
+    summary="Download one recipe as CSV",
+)
+def export_recipe_csv(item_id: str, user: CurrentUser, session: SessionDep) -> Response:
+    """
+    Download one extracted recipe as CSV with exactly one data row.
+
+    Raises:
+        HTTPException: 404 for a missing or foreign item; 409 if the item has no
+            usable extracted recipe.
+    """
+    item = _owned_item(session, user.id, item_id)
+    recipe = _recipe_for_export(item)
+    body = render_recipe_csv(recipe, source_url=item.url, tags=item.tags).encode("utf-8")
+    # `media_type="text/csv"` lets Starlette add `charset=utf-8` itself.
+    return _attachment(body, "text/csv", f"{_file_stem(recipe.name)}.csv")
+
+
+@router.post(
+    "/{item_id}/export/mealie",
+    response_model=MealiePushResponse,
+    summary="Send a recipe to Mealie",
+)
+def send_recipe_to_mealie(
+    item_id: str,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> MealiePushResponse:
+    """
+    Send one extracted recipe to the Mealie instance configured on the server.
+
+    This is a manual action from the web app, never part of saving or syncing a
+    page. A failed push changes nothing in Pocket.
+
+    Raises:
+        HTTPException: 404 for a missing or foreign item; 409 without a usable
+            recipe; 503 if Mealie is not configured; 502 if Mealie refuses the
+            recipe or cannot be reached.
+    """
+    item = _owned_item(session, user.id, item_id)
+    recipe = _recipe_for_export(item)
+    data = to_mealie_recipe(recipe, source_url=item.url, tags=item.tags)
+    try:
+        slug = push_recipe(settings, data, source_url=item.url)
+    except MealieNotConfiguredError as error:
+        raise HTTPException(503, str(error)) from error
+    except MealieError as error:
+        raise HTTPException(502, str(error)) from error
+    return MealiePushResponse(slug=slug)
 
 
 @router.patch("/{item_id}", response_model=ItemResponse, summary="Edit tags and note")
