@@ -136,11 +136,15 @@ values. For an older realm, open **Clients → project-pocket** and add:
   https://loefomnnakopgagmmkoejlmcaekccedf.chromiumapp.org/*
   https://16f7612a23b0fe8d313f78edb934fa5cbd57700b.extensions.allizom.org/*
   ```
-- **Web origins:** `chrome-extension://loefomnnakopgagmmkoejlmcaekccedf`
+- **Web origins:** `*`
 
-Firefox gives every installation its own random origin (`moz-extension://<uuid>`). The extension's
-settings page shows it next to the Keycloak button; add it to **Web origins** for each Firefox that
-should log in. Without it Keycloak answers "Invalid origin" and the page says so.
+Firefox gives every installation its own random origin (`moz-extension://<uuid>`), so one entry per
+user is not practical; the realm file therefore uses `*`. This is acceptable because the client is
+public and uses PKCE with fixed redirect addresses: a foreign page without the login's code verifier
+gets no token. What is lost is only the origin check at the token endpoint (ADR 0006, addendum).
+If you prefer strict origins, list `chrome-extension://loefomnnakopgagmmkoejlmcaekccedf` and add
+each Firefox origin by hand; the extension's settings page shows it, and without it Keycloak
+answers "Invalid origin" and the page says so.
 
 ## Update
 
