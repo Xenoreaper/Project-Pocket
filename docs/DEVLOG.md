@@ -15,12 +15,31 @@ coding agent, following `AGENTS.md`.
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
   from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
+- **Automatic sync (#18, on its branch):** after a save or edit and every 15 minutes while connected;
+  setting "Sync automatically" (default on); new permission `alarms`. Not yet tried in a browser.
 - **Next:** LLM fallback (#7, built on its branch, not yet a pull request); exports by the
   teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail and filters in a real browser.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: automatic sync (#18)
+
+- Added `apps/extension/lib/auto-sync.ts`: the setting (storage key `pocket:v1:settings:autoSync`,
+  default on), a storage listener that schedules a sync 3 s after the last page change (debounce),
+  an `alarms` timer every 15 minutes, and `autoSyncNow()` that checks setting, connection and
+  pending pages before calling the existing `runSync()`. If pages change during a run it runs again
+  (at most 3 rounds); a failed run ends the loop.
+- Trigger is the storage listener in `background.ts`, not the save flow, so saves and popup edits use
+  one rule; the sync's own state writes keep `updatedAt` and are ignored (no loop).
+- A new login also triggers a sync (pages saved while logged out). Options page: checkbox "Sync automatically". Popup: "Auto sync is on." Manifest: new permission
+  `alarms` (Chrome and Firefox MV3). ADR 0006 addendum, README smoke test, AGENTS.md section 6 and
+  ARCHITECTURE reworded (sync no longer purely explicit).
+- Verified: `make verify` and `make build-all` green, `alarms` present in both manifests.
+- Not verified: behaviour in real Chrome and Firefox (smoke test in README). Risk: with synchronous
+  server extraction an automatic run can take as long as an LLM call; #43 (background extraction)
+  fixes that. The failure is shown on the card only; no badge for automatic runs.
 
 ### 2026-12-08: four features by parallel agents, M2 documentation (#4)
 
