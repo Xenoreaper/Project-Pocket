@@ -171,7 +171,7 @@ export default function OptionsApp() {
     }
   }
 
-  /** Log out. Saved pages stay in the extension. */
+  /** Log out. `disconnect` forgets the login locally and does not wait for the server. */
   async function handleDisconnect(): Promise<void> {
     setError(null);
     setBusy(true);
