@@ -1,8 +1,9 @@
 # Architecture
 
-> Status: **M1 local-first saving is implemented** in the extension. Sync, backend authentication,
-> extraction and export are still planned. Solid boxes in the diagrams exist and run; dashed boxes
-> are planned. This document is updated whenever components or data flows change.
+> Status: **M1 local-first saving, sync, recipe extraction and a first recipe export are
+> implemented.** The LLM fallback, filters and further exporters are still planned. Solid boxes in
+> the diagrams exist and run; dashed boxes are planned. This document is updated whenever components
+> or data flows change.
 
 Project Pocket has four cooperating parts:
 
@@ -29,27 +30,27 @@ flowchart LR
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: empty schema)")]
         Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(planned)"]
         LLM["LLM provider interface<br/>(built) + providers<br/>(planned)"]
-        Export["Exporters<br/>CSV / Mealie<br/>(planned)"]
+        Export["Exporters<br/>recipe CSV + Mealie JSON<br/>(built, ADR 0005)"]
     end
 
-    Mealie["Mealie instance<br/>(planned)"]
+    Mealie["Mealie instance<br/>(optional, manual push)"]
 
     Ext -->|"right-click save"| Capture
     Capture -->|"metadata + bounded snapshot"| Ext
     Ext -->|"upsert by normalised URL"| Store
-    Ext -.->|"sync (planned)"| API
+    Ext -->|"sync (built)"| API
     Web -->|"login, GET /api/items (built)"| API
-    Web -.->|"filter / export (planned)"| API
+    Web -->|"recipe export (built)"| API
     API --> DB
-    API -.-> Extract
+    API --> Extract
     Extract -.->|"fallback only"| LLM
-    API -.-> Export
-    Export -.->|"REST API"| Mealie
+    API --> Export
+    Export -->|"POST /api/recipes/create/html-or-json"| Mealie
 
     classDef built fill:#1f3d2b,stroke:#58d68d,color:#e8e8f0;
     classDef planned fill:#2a2a36,stroke:#9a9aae,stroke-dasharray:5 5,color:#e8e8f0;
-    class Ext,Capture,Store,Web,API,DB,LLM built;
-    class Extract,Export,Mealie planned;
+    class Ext,Capture,Store,Web,API,DB,Extract,LLM,Export built;
+    class Mealie planned;
 ```
 
 Reading the diagram: the extension is useful without the server (local-first). Sync is an explicit
@@ -227,9 +228,10 @@ Repeated saves are an **upsert by normalised URL** (fragment removed, query kept
 `savedAt`, tags and note stay; category, title, metadata and snapshot refresh; `updatedAt` changes.
 See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and rejected alternatives.
 
-## Planned main flow (M2+)
+## Main flow (M2+)
 
-M1 covers the first two steps below. Sync, extraction, browsing and export are planned.
+Saving, sync, extraction, browsing and the first recipe export are built; a recipe detail/edit view,
+filters and the LLM fallback are still planned.
 
 ```mermaid
 sequenceDiagram
@@ -263,10 +265,12 @@ sequenceDiagram
     User->>API: Browse, filter by category/tag
     API-->>User: Item list (served by PWA)
 
-    User->>API: Export (CSV or Mealie)
-    API->>Export: Convert internal JSON
-    Export-->>User: CSV download
-    Export->>Mealie: POST recipe (REST API)
+    User->>API: Export a recipe (Mealie JSON or CSV)
+    API->>Export: Convert internal JSON (built)
+    Export-->>User: File download
+    User->>API: Send to Mealie
+    API->>Export: Build schema.org JSON
+    Export->>Mealie: POST /api/recipes/create/html-or-json
     Mealie-->>User: Recipe in Mealie
 ```
 
@@ -304,8 +308,10 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | `GET /api/items`                     | built   | List the current user's items (paged)      |
 | `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)    |
 | `POST /api/items/{id}/extract`       | planned | Run extraction explicitly                  |
-| `GET /api/items/export.csv`          | planned | CSV export                                 |
-| `POST /api/items/{id}/export/mealie` | planned | Push a recipe to Mealie                    |
+| `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON            |
+| `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie                    |
+| `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                 |
+| `GET /api/items/export.csv`          | planned | Export the whole item list as CSV          |
 
 ## Key design decisions
 
@@ -321,7 +327,8 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
   the LLM is only a fallback behind a provider interface (`backend/app/llm/base.py`). Tests mock it,
   never call a real API.
 - **One internal JSON model, many exporters.** Mealie/CSV/PDF are adapters, so adding an export
-  target never changes storage.
+  target never changes storage. The Mealie export is schema.org/Recipe JSON-LD, which Mealie's own
+  importer accepts; the manual push is a separate, explicitly configured action (ADR 0005).
 - **Backend as the source of truth for synced data.** The web app and extension talk to it over a
   documented REST API; they do not share a database.
 - **Same-origin API calls in production.** nginx proxies `/api` to FastAPI so the PWA needs no CORS

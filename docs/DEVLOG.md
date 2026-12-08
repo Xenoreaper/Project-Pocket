@@ -10,16 +10,44 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 features done (open: docs #4, Keycloak in Firefox #5); M3 started.
+- **Milestone:** M2 features done (open: docs #4, Keycloak in Firefox #5); M3 extraction done;
+  M5 export started with recipes (Mealie JSON/CSV, manual push).
 - **Works:** saving pages, tag filter and sorting in the popup (Chromium + Firefox); backend with
-  local, Keycloak and LDAP login; recipe extraction from JSON-LD; web app with login and list;
-  deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** merge #21 (category management, built with GLM); fix the hanging logout in the extension;
-  M2 docs (#4); then #8/#9 (web filters, recipe view) and #7 (LLM fallback).
-- **Open checks:** the home server still runs the pre-#28 code; the Keycloak login in Firefox.
+  local, Keycloak and LDAP login; recipe extraction from JSON-LD; web app with login, list and
+  recipe export actions; deployment on the home server; agent harness with pull-request workflow
+  (`docs/HARNESS.md`).
+- **Next:** M4 recipe detail/edit view (#9) and filters (#8); whole-item CSV; shopping lists;
+  LLM fallback (#7); docs (#4); Keycloak in Firefox (#5).
+- **Open checks:** the home server still runs the pre-#28 code; the Keycloak login in Firefox; the
+  new Mealie push against a real Mealie instance.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: Mealie and CSV export of a recipe (M5)
+
+- New ADR 0005. One extracted recipe can be exported as **schema.org/Recipe JSON** (Mealie's importer
+  accepts it via `POST /api/recipes/create/html-or-json`) and as **CSV with one row per recipe**.
+  Both downloads are owner-only; an item without a successful extraction answers 409.
+- New **manual Mealie push**: `POST /api/items/{id}/export/mealie` sends the same JSON to the
+  configured Mealie and returns its slug. Download, CSV and push are buttons on every extracted
+  recipe in the web app list ("Mealie JSON", "CSV", "Send to Mealie").
+- Configuration: `POCKET_MEALIE_URL` + `POCKET_MEALIE_TOKEN`, both empty by default. One without the
+  other is refused at startup; the token is a secret and lives only in `.env`. `httpx` moved from
+  dev-only to a runtime dependency (it was already installed and locked; no new package).
+- Files: `backend/app/exporters/{mealie,mealie_client,recipe_csv}.py`, `backend/app/api/items.py`,
+  `backend/app/config.py`, `packages/shared/src/api.ts`,
+  `apps/web/src/{pocketApi.ts,download.ts,ItemList.tsx}`, tests in
+  `backend/tests/{test_exporters,test_items,test_config}.py`, `packages/shared/src/api.test.ts`,
+  `apps/web/src/App.test.tsx`.
+- Verified: `uv run pytest` 190 passed, `uv run ruff check .` and `ruff format --check .` clean;
+  contract regenerated and checked. TypeScript checks ran with a temporary Node 22 + pnpm toolchain
+  (the host has none): Prettier, ESLint, `tsc`, Vitest (shared 56, web 43, extension 180 tests),
+  coverage thresholds and both builds (Chrome extension + web, Firefox extension) are green.
+  **Not verified:** the real Mealie import (no instance); the HTTP client is tested with
+  `httpx.MockTransport`. `make verify`, the issue and the pull request could not be run here because
+  `docker`, `gh` and the `hse` remote are missing.
+- Next: M4 recipe view for a better export placement; whole-item CSV; optional bulk export.
 
 ### 2026-12-01: three features by parallel agents; red main after merging
 

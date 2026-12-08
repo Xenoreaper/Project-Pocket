@@ -127,17 +127,19 @@ Goal: the web app becomes the mobile-friendly pocket UI for browsing and editing
 
 Goal: get data out of the pocket.
 
-- [ ] CSV export (and import as a later follow-up)
-- [ ] Mealie export via its REST API (URL + token from environment, never committed)
+- [x] CSV export of one recipe (the item-list CSV is a follow-up)
+- [x] Mealie export: download schema.org/Recipe JSON and manual push via Mealie's REST API
+      (URL + token from environment, never committed)
 - [ ] Shopping-list export (later)
-- [ ] Tests for every exporter; no real Mealie instance required in tests
+- [x] Tests for every exporter; no real Mealie instance required in tests
 
 **Acceptance criteria:**
 
-- A user can download their own items as CSV; other users' items are never included.
+- A user can download their own recipes as CSV; other users' items are never included.
 - A recipe can be sent to Mealie and appears there with its ingredients and instructions.
 - A failed Mealie export shows a clear error and leaves the stored recipe unchanged.
 - The Mealie URL and token are configured outside the repository.
+- The actions appear in the web app only for items with a successfully extracted recipe.
 
 ## M6 — Polish & course deliverables
 
