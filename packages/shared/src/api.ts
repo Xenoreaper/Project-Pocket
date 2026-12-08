@@ -26,6 +26,8 @@ export const API_ROUTES = {
   items: "/api/items",
   // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
   itemRecipe: "/api/items/{item_id}/recipe",
+  // `POST` queues one item for extraction again; use `extractRoute(id)`.
+  itemExtract: "/api/items/{item_id}/extract",
   // Categories and tags the user has, for the filter selects.
   itemFacets: "/api/items/facets",
 } as const;
@@ -33,6 +35,11 @@ export const API_ROUTES = {
 /** Path of `GET /api/items/{id}/recipe` for one item. */
 export function recipeRoute(itemId: string): string {
   return API_ROUTES.itemRecipe.replace("{item_id}", encodeURIComponent(itemId));
+}
+
+/** Path of `POST /api/items/{id}/extract` for one item. */
+export function extractRoute(itemId: string): string {
+  return API_ROUTES.itemExtract.replace("{item_id}", encodeURIComponent(itemId));
 }
 
 /** Prefix of tokens from a local login. Keycloak tokens are JWTs without it. */
@@ -127,7 +134,11 @@ export interface SyncedItem {
   updatedAt: string;
   /** When the server last accepted a newer version of this item. */
   syncedAt: string;
-  /** Result of the server's extraction; null for items saved before it existed. */
+  /**
+   * State of the server's extraction: "pending" (queued or running in the
+   * background), "ok", "failed" or "not_applicable"; null for items saved before
+   * extraction existed (the server queues those).
+   */
   extractionStatus: string | null;
 }
 
@@ -154,9 +165,9 @@ export interface Recipe {
 }
 
 /**
- * Response of `GET /api/items/{id}/recipe`. `status` is "ok", "failed" or
- * "not_applicable" (null if the item was never extracted); `recipe` is set only
- * for "ok" and `error` only for "failed".
+ * Response of `GET /api/items/{id}/recipe`. `status` is "pending" (still being
+ * extracted), "ok", "failed" or "not_applicable" (null if the item was never
+ * extracted); `recipe` is set only for "ok" and `error` only for "failed".
  */
 export interface RecipeResponse {
   status: string | null;

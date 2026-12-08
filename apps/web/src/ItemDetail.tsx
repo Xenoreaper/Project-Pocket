@@ -10,7 +10,7 @@
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
 import { formatDate, formatDuration, recipeProblems, safeHref, siteOf } from "./itemFormat";
-import { AuthExpiredError, fetchRecipe } from "./pocketApi";
+import { AuthExpiredError, fetchRecipe, requestExtraction } from "./pocketApi";
 
 interface ItemDetailProps {
   /** The item that was opened in the list. */
@@ -112,6 +112,15 @@ function ExtractionBadge({ state }: { state: RecipeState }) {
   if (state.status === "loading" || state.status === "error") return null;
 
   if (state.status === "none") {
+    // "pending" = the server is extracting it in the background right now.
+    if (state.extraction === "pending") {
+      return (
+        <div className="status-badge-box">
+          <span className="status-badge status-blue">Extracting…</span>
+          <p className="status-detail">The server is reading this page. Check again in a moment.</p>
+        </div>
+      );
+    }
     // null = synced before extraction existed; anything else = no usable recipe.
     if (state.extraction === null) {
       return (
@@ -191,10 +200,31 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, attempt]);
 
-  /** Load the recipe again after an error. */
+  /** Load the recipe again after an error (or to check whether a pending one is done). */
   function retry() {
     setState({ status: "loading" });
     setAttempt((value) => value + 1);
+  }
+
+  /**
+   * "Try again" for a failed extraction: ask the server to queue the item once
+   * more, then reload; the badge then shows "Extracting…" until the worker is done.
+   */
+  function extractAgain() {
+    setState({ status: "loading" });
+    getToken()
+      .then((token) => requestExtraction(token, item.id))
+      .then(() => setAttempt((value) => value + 1))
+      .catch((error: unknown) => {
+        if (error instanceof AuthExpiredError) {
+          onExpired(error.message);
+          return;
+        }
+        setState({
+          status: "error",
+          message: error instanceof Error ? error.message : "Could not queue the extraction.",
+        });
+      });
   }
 
   const href = safeHref(item.url);
@@ -250,11 +280,26 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
             </button>
           </>
         )}
-        {state.status === "none" && (
-          <p className="muted">
-            No recipe data found on this page. The page may not contain a recipe in a format Pocket
-            can read.
-          </p>
+        {state.status === "none" && state.extraction === "pending" && (
+          <>
+            <p className="muted">The recipe is being extracted in the background.</p>
+            <button type="button" className="secondary" onClick={retry}>
+              Check again
+            </button>
+          </>
+        )}
+        {state.status === "none" && state.extraction !== "pending" && (
+          <>
+            <p className="muted">
+              No recipe data found on this page. The page may not contain a recipe in a format
+              Pocket can read.
+            </p>
+            {state.extraction === "failed" && (
+              <button type="button" className="secondary" onClick={extractAgain}>
+                Try again
+              </button>
+            )}
+          </>
         )}
         {state.status === "recipe" && <RecipeSection recipe={state.recipe} />}
       </section>

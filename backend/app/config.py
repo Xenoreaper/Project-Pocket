@@ -100,6 +100,16 @@ class Settings(BaseSettings):
     # `gt=0` rejects zero or negative timeouts at startup.
     llm_timeout_seconds: float = Field(default=60, gt=0)
 
+    # Background extraction (app/extraction/worker.py). The upload only queues a
+    # page; a worker thread started with the app extracts it. Switching it off
+    # leaves new items "pending" forever (useful for debugging and for tests).
+    extraction_worker_enabled: bool = True
+    # How often the worker looks for new "pending" items when it has nothing to do.
+    extraction_poll_seconds: float = Field(default=2, gt=0)
+    # Delay before the first retry of a failed LLM request; it doubles each time
+    # (30 s, then 60 s). Three attempts in total, see `MAX_ATTEMPTS` in the worker.
+    extraction_retry_base_seconds: float = Field(default=30, gt=0)
+
     @model_validator(mode="after")
     def _check_llm_settings(self) -> "Settings":
         """Refuse an LLM setup that cannot work, when the app starts."""

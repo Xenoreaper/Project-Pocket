@@ -351,6 +351,12 @@ select {
   background: rgba(154, 154, 174, 0.12);
 }
 
+/* Blue: the server is still extracting this page in the background. */
+.status-blue {
+  color: #6cb4ff;
+  background: rgba(108, 180, 255, 0.12);
+}
+
 .status-green {
   color: var(--ok);
   background: rgba(88, 214, 141, 0.1);

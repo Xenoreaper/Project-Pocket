@@ -15,13 +15,41 @@ coding agent, following `AGENTS.md`.
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
   from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** LLM fallback (#7, built on its branch, not yet a pull request); exports by the
+- **Next:** background extraction (#43) in review; exports by the
   teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
-  badges (#42) in a real browser, also at phone width.
+  badges (#42, #43) in a real browser, also at phone width; background extraction on the real
+  server (upload speed, restart, "Try again").
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: extraction in the background (#43)
+
+- Why: `POST /api/items` ran the extraction itself, so every LLM fallback blocked the upload (syncing
+  15 pages took minutes); a failed LLM request was never retried; pages synced before extraction
+  existed were never extracted. Architecture change, approved by the humans; see ADR 0008.
+- Upload: stores the page with `extraction_status = "pending"` and answers at once (categories without
+  a plugin: `not_applicable` directly). No extraction code runs in the request any more.
+- Worker (`backend/app/extraction/worker.py`): a daemon thread started by the app's lifespan. It polls
+  the database, takes the oldest due pending item and runs `run_extraction`. The queue is the database,
+  so a restart loses nothing (the reason against FastAPI `BackgroundTasks`). The result is written with
+  a conditional UPDATE (same `updated_at`, still pending): if the user synced a newer version meanwhile,
+  the stale result is dropped and the new version is extracted next.
+- Retries: a provider error is now a `RetryableExtractionError` and sets `retryable` on the outcome. Up
+  to 3 attempts in total, delay 30 s then 60 s, state in two new nullable columns (migration 0004,
+  additive). "No recipe" and invalid answers are final.
+- Backfill: items with status NULL are queued once when the worker starts. New endpoint
+  `POST /api/items/{id}/extract` (owner only, 404 otherwise) queues one item again.
+- Settings: `POCKET_EXTRACTION_WORKER_ENABLED`, `POCKET_EXTRACTION_POLL_SECONDS`,
+  `POCKET_EXTRACTION_RETRY_BASE_SECONDS` (new lines for `.env.example` are in the pull request).
+- API contract: new status value `pending`, new endpoint; `api-contract.json`, `api.ts` and its tests
+  updated. Web app: blue "Extracting…" badge in list and detail, "Check again" while pending and a
+  "Try again" button for failed items.
+- Depends on PR #45 (#42, status badge): this branch starts from that branch.
+- Verified: `make verify` green (backend 220 tests, coverage 96 %; shared and web tests green). Tests use
+  a fake provider and call `process_pending_once` directly; one test runs the real thread with a short
+  bounded wait. Not verified: behaviour on the real server and in a real browser (open manual checks).
 
 ### 2026-12-08: extraction status badge in the web app (#42)
 
