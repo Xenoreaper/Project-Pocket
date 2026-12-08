@@ -10,16 +10,34 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 features done (open: docs #4, Keycloak in Firefox #5); M3 started.
-- **Works:** saving pages, tag filter and sorting in the popup (Chromium + Firefox); backend with
-  local, Keycloak and LDAP login; recipe extraction from JSON-LD; web app with login and list;
+- **Milestone:** M2 done except the Keycloak login in Firefox (#5); M3 and M4 under way.
+- **Works:** saving pages, tag filter, sorting and category management in the popup (Chromium +
+  Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
+  from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** merge #21 (category management, built with GLM); fix the hanging logout in the extension;
-  M2 docs (#4); then #8/#9 (web filters, recipe view) and #7 (LLM fallback).
-- **Open checks:** the home server still runs the pre-#28 code; the Keycloak login in Firefox.
+- **Next:** LLM fallback (#7, built on its branch, not yet a pull request); exports by the
+  teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
+- **Open checks:** the Keycloak login in Firefox; web detail and filters in a real browser.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: four features by parallel agents, M2 documentation (#4)
+
+- Four Sonnet agents, each in its own worktree through the `/task` loop: #34 logout fix, #9 recipe
+  detail view in the web app, #8 server-side search, filters and sorting (built on #9), #7 LLM
+  fallback for extraction. Each ran `make verify` and the reviewer subagent. #34, #9 and #8 were
+  pushed, approved and merged (PRs #35–#37); #7 has not been pushed yet.
+- Logout: `disconnect()` now forgets the login locally first and notifies the server in the
+  background with a 5 s timeout.
+- #8 filters on the server (`q`, `category`, `tag`, `sort`, plus `GET /api/items/facets`) so paging
+  and totals stay correct; case folding is ASCII only, like SQLite's `lower()`.
+- Wrote ADR 0006 (accounts, login providers, sync) and brought `docs/ARCHITECTURE.md` (components,
+  API table, key decisions) and `docs/PROGRESS.md` up to date.
+- Checked for overlap with the teammate's export work: nothing of it is on GitHub yet (no branch, no
+  PR, issue #12 unassigned). The risk is in `packages/shared/src/api.ts`, `api-contract.json` and
+  `backend/app/api/items.py`; exports belong in `backend/app/exporters/`.
+- Not verified: web detail view and filters in a real browser.
 
 ### 2026-12-01: three features by parallel agents; red main after merging
 

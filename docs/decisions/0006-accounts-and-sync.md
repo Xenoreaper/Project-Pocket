@@ -1,0 +1,92 @@
+# ADR 0006 — Accounts, login providers and explicit sync
+
+- **Status:** accepted
+- **Date:** 2026-12-08
+- **Deciders:** Project Pocket team (2 people)
+
+## Context
+
+Milestone 2 connects the local-first extension to a self-hosted server. Several users share one
+server, so every user must see only their own pages. The team wanted a self-contained default
+(nothing else to install) and also compatibility with an identity provider (Keycloak) and a
+directory (LDAP), because the server runs next to other services on a home server and the course
+asks for realistic authentication. Saving a page must keep working offline and without an account
+(ADR 0002).
+
+## Decision
+
+### 1. Local accounts by default, Keycloak or LDAP by configuration
+
+`POCKET_AUTH_PROVIDER` selects `keycloak` (default) or `ldap`. Without Keycloak settings Pocket runs
+on its own accounts only.
+
+- **Local accounts:** username plus password, Argon2id hashes. Login returns a random token
+  (`pkt_…`); only its SHA-256 hash is stored, with an expiry.
+- **Keycloak (OpenID Connect):** the user logs in on Keycloak's page (authorization code with PKCE,
+  no client secret). The backend only verifies the signed access token: signature (RS256 only),
+  issuer, expiry, and that it was issued for the Pocket client. The user row is created on first use.
+- **LDAP:** the backend searches the user with a service account and checks the password with a
+  second bind. In LDAP mode local accounts and registration are off, so nobody can claim a name that
+  exists in the directory. The result is the same `pkt_…` token as for a local login.
+- **Never linked automatically:** an external user is identified by (issuer, subject), a local user
+  by username. A matching name does not merge them; that would allow account takeover.
+
+Both clients use the same `Authorization: Bearer` header; `get_current_user` hides the difference.
+
+### 2. Sync is explicit, one page at a time, newest edit wins
+
+The user clicks "Sync now"; the background worker uploads each unsynced page with
+`POST /api/items` and marks it `synced` at once. The server keeps one item per (user, URL) and
+accepts an upload only if its `updatedAt` is newer. Consequences: a stopped sync loses nothing, a
+retry is harmless, two browsers cannot create duplicates. A page edited during its upload stays
+unsynced (`setSyncState` compares `updatedAt`, which therefore always increases). Logging out resets
+all pages to "not synced", because the next login may be another server or account. Deletions are
+not synced yet (backlog).
+
+### 3. Long-lived logins in the clients
+
+A Keycloak refresh token dies with Keycloak's session (30 idle minutes), which logged the extension
+out between two syncs. The clients ask for `offline_access` and revoke the token on logout. The
+logout always forgets the login locally first and tells the server best effort with a timeout.
+
+### 4. The API contract is checked from both sides
+
+`packages/shared/src/api-contract.json` is generated from the backend's OpenAPI document. A pytest
+test fails if the backend drifts from it, a Vitest test fails if the TypeScript types do.
+
+## Consequences
+
+**Positive**
+
+- The default setup needs nothing besides Docker; Keycloak and LDAP are optional layers.
+- The backend never sees Keycloak passwords; local and LDAP tokens can be revoked server-side.
+- A failed or interrupted sync never loses data; users are isolated by construction (every query
+  filters by `user_id`).
+- Integration tests run real Keycloak and LDAP servers (`make integration-test`).
+
+**Negative / trade-offs**
+
+- With LDAP the password passes through the backend (used for the bind, never stored or logged).
+- Login names with LDAP filter characters are refused outright, because some servers read even an
+  escaped `*` as a wildcard (found by the integration test).
+- Newest-edit-wins uses the clients' clocks; two devices with wrong clocks could overwrite each
+  other's newer edit.
+- A deleted page stays on the server until deletion sync exists.
+- The browser extension needs an extra permission (`identity`) and one host permission per server
+  address, requested at connect time; Firefox gives every installation its own origin, which must
+  be allowed in Keycloak by hand.
+
+## Alternatives considered
+
+- **Keycloak only** — simplest backend, but every installation and test would need a Keycloak;
+  rejected.
+- **LDAP bind directly as the only external option** — rejected for web login: it would expose
+  directory passwords to a third client; Keycloak can federate LDAP for that case.
+- **JWTs signed by Pocket instead of stored token hashes** — needs a secret and cannot be revoked
+  easily; rejected.
+- **Cookie sessions for the web app** — better against script injection, but needs CSRF protection
+  and a second login path next to the extension's tokens; the web app uses the same bearer token in
+  `localStorage` (trade-off documented in `apps/web/src/session.ts`).
+- **Automatic background sync** — more convenient, but conflicts with "sync is an explicit user
+  action" for M2; planned as issue #18.
+- **Two-way sync with conflict dialogs** — not needed while the web app cannot edit; later.

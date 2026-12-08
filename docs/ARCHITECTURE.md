@@ -1,8 +1,9 @@
 # Architecture
 
-> Status: **M1 local-first saving is implemented** in the extension. Sync, backend authentication,
-> extraction and export are still planned. Solid boxes in the diagrams exist and run; dashed boxes
-> are planned. This document is updated whenever components or data flows change.
+> Status (2026-12-08): **M1 and M2 are built**: local saving, login (local, Keycloak, LDAP), sync,
+> recipe extraction from JSON-LD, web app with list, detail view, filters. The LLM fallback and
+> export are planned or in progress. Solid boxes in the diagrams exist and run; dashed boxes are
+> planned. This document is updated whenever components or data flows change.
 
 Project Pocket has four cooperating parts:
 
@@ -25,10 +26,11 @@ flowchart LR
     Web["Web app<br/>React + Vite PWA<br/>(built: login + synced list)"]
 
     subgraph Server["Self-hosted server (Docker Compose)"]
-        API["FastAPI backend<br/>(built: /api/health)"]
-        DB[("SQLite<br/>SQLModel + Alembic<br/>(built: empty schema)")]
-        Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(planned)"]
-        LLM["LLM provider interface<br/>(built) + providers<br/>(planned)"]
+        Auth["Login providers<br/>local / Keycloak / LDAP<br/>(built)"]
+        API["FastAPI backend<br/>(built: auth, items, recipes)"]
+        DB[("SQLite<br/>SQLModel + Alembic<br/>(built: users, tokens, items)")]
+        Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(DIY, lyrics planned)"]
+        LLM["LLM provider interface<br/>(built) + provider<br/>(open: issue #7)"]
         Export["Exporters<br/>CSV / Mealie<br/>(planned)"]
     end
 
@@ -37,24 +39,26 @@ flowchart LR
     Ext -->|"right-click save"| Capture
     Capture -->|"metadata + bounded snapshot"| Ext
     Ext -->|"upsert by normalised URL"| Store
-    Ext -.->|"sync (planned)"| API
-    Web -->|"login, GET /api/items (built)"| API
-    Web -.->|"filter / export (planned)"| API
+    Ext -->|"login, Sync now (built)"| API
+    Web -->|"login, list, detail, filters (built)"| API
+    Web -.->|"export (planned)"| API
+    API --> Auth
     API --> DB
-    API -.-> Extract
+    API --> Extract
     Extract -.->|"fallback only"| LLM
     API -.-> Export
     Export -.->|"REST API"| Mealie
 
     classDef built fill:#1f3d2b,stroke:#58d68d,color:#e8e8f0;
     classDef planned fill:#2a2a36,stroke:#9a9aae,stroke-dasharray:5 5,color:#e8e8f0;
-    class Ext,Capture,Store,Web,API,DB,LLM built;
-    class Extract,Export,Mealie planned;
+    class Ext,Capture,Store,Web,Auth,API,DB,Extract,LLM built;
+    class Export,Mealie planned;
 ```
 
 Reading the diagram: the extension is useful without the server (local-first). Sync is an explicit
-action. The backend never scrapes on behalf of the extension without being asked; extraction happens
-when the user syncs or explicitly requests it.
+action. The backend never scrapes on behalf of the extension; extraction runs on the snapshot the
+extension uploaded. Accounts, token handling and sync rules are explained in
+[ADR 0006](decisions/0006-accounts-and-sync.md).
 
 ## Extension M1 flow (built)
 
@@ -227,9 +231,10 @@ Repeated saves are an **upsert by normalised URL** (fragment removed, query kept
 `savedAt`, tags and note stay; category, title, metadata and snapshot refresh; `updatedAt` changes.
 See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and rejected alternatives.
 
-## Planned main flow (M2+)
+## Main flow (built up to browsing; export planned)
 
-M1 covers the first two steps below. Sync, extraction, browsing and export are planned.
+Saving, sync, script-based extraction and browsing are built. The LLM fallback (issue #7) and the
+export (issues #12–#14) are planned.
 
 ```mermaid
 sequenceDiagram
@@ -300,6 +305,11 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | Endpoint                             | Status  | Purpose                                                      |
 | ------------------------------------ | ------- | ------------------------------------------------------------ |
 | `GET /api/health`                    | built   | Liveness + version, used by Docker/web app                   |
+| `GET /api/auth/config`               | built   | Login options of this server (provider, Keycloak issuer)     |
+| `POST /api/auth/register`            | built   | Create a local account (if registration is open)             |
+| `POST /api/auth/login`               | built   | Local or LDAP login, returns a `pkt_…` token                 |
+| `POST /api/auth/logout`              | built   | Revoke the local token                                       |
+| `GET /api/auth/me`                   | built   | The logged-in user (local, LDAP or Keycloak token)           |
 | `POST /api/items`                    | built   | Sync a saved item; runs extraction                           |
 | `GET /api/items`                     | built   | List the user's items: paged, `q`, `category`, `tag`, `sort` |
 | `GET /api/items/facets`              | built   | Categories and tags in use (filter selects)                  |
@@ -323,6 +333,10 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
   never call a real API.
 - **One internal JSON model, many exporters.** Mealie/CSV/PDF are adapters, so adding an export
   target never changes storage.
+- **Login by configuration, never merged.** Local accounts by default; Keycloak or LDAP optional;
+  users of different providers are never linked by name (ADR 0006).
+- **Sync is explicit and per page.** Each page is uploaded and marked synced on its own, the newest
+  edit wins, a stopped sync loses nothing (ADR 0006).
 - **Backend as the source of truth for synced data.** The web app and extension talk to it over a
   documented REST API; they do not share a database.
 - **Same-origin API calls in production.** nginx proxies `/api` to FastAPI so the PWA needs no CORS
