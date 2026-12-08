@@ -369,6 +369,38 @@ describe("disconnect", () => {
     expect(await getConnection()).toBeUndefined();
   });
 
+  it.each(["pocket", "keycloak"] as const)(
+    "does not wait for a %s server that never answers",
+    async (kind) => {
+      await fakeBrowser.storage.local.set({ "pocket:v1:page:p1": { id: "p1" } });
+      await storeConnection(
+        kind === "pocket"
+          ? { kind: "pocket", token: "pkt_abc", expiresAt: "2026-12-27T10:00:00Z" }
+          : keycloakAuth(NOW + 60_000),
+      );
+      // A server that never answers: the promise only ends when the request is aborted.
+      const hanging = vi.fn(
+        (_url: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      );
+
+      // 50 ms timeout instead of 5 s keeps the test fast and lets us see the abort.
+      await disconnect({ fetch: hanging as unknown as typeof fetch, now: () => NOW }, 50);
+
+      // Logged out already, saved pages untouched, and the request got a signal.
+      expect(await getConnection()).toBeUndefined();
+      expect(await fakeBrowser.storage.local.get("pocket:v1:page:p1")).toEqual({
+        "pocket:v1:page:p1": { id: "p1" },
+      });
+      expect(hanging).toHaveBeenCalledTimes(1);
+      const signal = hanging.mock.calls[0]?.[1]?.signal;
+      expect(signal).toBeInstanceOf(AbortSignal);
+      await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+    },
+  );
+
   it("never touches saved pages", async () => {
     await fakeBrowser.storage.local.set({ "pocket:v1:page:p1": { id: "p1" } });
     await storeConnection({ kind: "pocket", token: "pkt_abc", expiresAt: "2026-12-27T10:00:00Z" });
