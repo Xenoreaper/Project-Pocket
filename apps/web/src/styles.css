@@ -210,3 +210,75 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
 }
+
+/* "Details" button on a list card. */
+.open-item {
+  margin-top: 12px;
+}
+
+/* The detail view of one item and its recipe. */
+.detail {
+  display: grid;
+  gap: 12px;
+}
+
+.detail .card {
+  overflow-wrap: anywhere; /* long titles, notes and URLs must not widen the page */
+}
+
+.detail > button {
+  justify-self: start; /* the Back button must not stretch over the whole width */
+}
+
+.detail h2,
+.detail h3 {
+  margin: 0 0 8px;
+}
+
+.detail h4 {
+  margin: 16px 0 8px;
+}
+
+.note {
+  white-space: pre-wrap; /* keep the line breaks of the user's note */
+}
+
+.recipe-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+  border-radius: 8px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.facts dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.ingredients,
+.steps {
+  margin: 0;
+  padding-left: 24px;
+}
+
+.ingredients li,
+.steps li {
+  margin-bottom: 8px;
+}
+
+.step-section {
+  display: block;
+  margin-bottom: 4px;
+}

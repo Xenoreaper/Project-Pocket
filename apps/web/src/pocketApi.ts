@@ -12,10 +12,13 @@ import {
   isAuthConfig,
   isItemListResponse,
   isLoginResponse,
+  isRecipeResponse,
+  recipeRoute,
   type AuthConfig,
   type Credentials,
   type ItemListResponse,
   type LoginResponse,
+  type RecipeResponse,
 } from "@project-pocket/shared/api";
 
 /** A request failed. `status` is 0 when the server could not be reached or answered oddly. */
@@ -121,6 +124,28 @@ export async function fetchItems(
   }
   if (!isItemListResponse(body)) {
     throw new ApiError("The server sent an unexpected list.", 0);
+  }
+  return body;
+}
+
+/**
+ * `GET /api/items/{id}/recipe`: the recipe the server extracted from one saved page.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404 if the item is not the user's)
+ */
+export async function fetchRecipe(token: string, itemId: string): Promise<RecipeResponse> {
+  let body: unknown;
+  try {
+    body = await request(recipeRoute(itemId), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isRecipeResponse(body)) {
+    throw new ApiError("The server sent an unexpected recipe.", 0);
   }
   return body;
 }
