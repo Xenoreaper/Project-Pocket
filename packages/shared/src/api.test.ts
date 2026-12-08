@@ -130,6 +130,7 @@ describe("isRecipeResponse / recipeRoute", () => {
     prepTime: null,
     cookTime: "PT10M",
     totalTime: null,
+    source: "script",
   };
 
   it("accepts an ok, a failed and a not-extracted response", () => {

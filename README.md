@@ -319,27 +319,53 @@ out. Only the redirect back to the app and the token request cannot be exercised
 
 Copy `.env.example` to `.env`; Docker Compose reads it automatically.
 
-| Variable                     | Default                                       | Meaning                                                     |
-| ---------------------------- | --------------------------------------------- | ----------------------------------------------------------- |
-| `POCKET_ENVIRONMENT`         | `development`                                 | Environment label (logging/display).                        |
-| `POCKET_CORS_ORIGINS`        | `http://localhost:5173,http://localhost:3000` | Origins allowed to call the API directly.                   |
-| `WEB_PORT`                   | `3000`                                        | Host port of the web container.                             |
-| `BACKEND_PORT`               | `8000`                                        | Host port of the backend container.                         |
-| `POCKET_ALLOW_REGISTRATION`  | `true`                                        | Allow new local accounts; set `false` on a public server.   |
-| `POCKET_TOKEN_LIFETIME_DAYS` | `30`                                          | Days until a local login expires.                           |
-| `POCKET_OIDC_ISSUER`         | empty                                         | Keycloak realm URL; empty means local accounts only.        |
-| `POCKET_OIDC_CLIENT_ID`      | empty                                         | Keycloak client of Pocket; set together with the issuer.    |
-| `POCKET_OIDC_JWKS_URL`       | empty                                         | Only if the backend reaches Keycloak under another address. |
-| `KEYCLOAK_PORT`              | `8080`                                        | Host port of the optional test Keycloak.                    |
-| `KEYCLOAK_ADMIN_PASSWORD`    | `admin`                                       | Admin password of the optional test Keycloak.               |
+| Variable                     | Default                                       | Meaning                                                                          |
+| ---------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------- |
+| `POCKET_ENVIRONMENT`         | `development`                                 | Environment label (logging/display).                                             |
+| `POCKET_CORS_ORIGINS`        | `http://localhost:5173,http://localhost:3000` | Origins allowed to call the API directly.                                        |
+| `WEB_PORT`                   | `3000`                                        | Host port of the web container.                                                  |
+| `BACKEND_PORT`               | `8000`                                        | Host port of the backend container.                                              |
+| `POCKET_ALLOW_REGISTRATION`  | `true`                                        | Allow new local accounts; set `false` on a public server.                        |
+| `POCKET_TOKEN_LIFETIME_DAYS` | `30`                                          | Days until a local login expires.                                                |
+| `POCKET_OIDC_ISSUER`         | empty                                         | Keycloak realm URL; empty means local accounts only.                             |
+| `POCKET_OIDC_CLIENT_ID`      | empty                                         | Keycloak client of Pocket; set together with the issuer.                         |
+| `POCKET_OIDC_JWKS_URL`       | empty                                         | Only if the backend reaches Keycloak under another address.                      |
+| `POCKET_LLM_PROVIDER`        | empty                                         | `openai-compatible` turns on the LLM fallback ([below](#llm-fallback-optional)). |
+| `POCKET_LLM_BASE_URL`        | empty                                         | API root, e.g. `https://api.openai.com/v1`.                                      |
+| `POCKET_LLM_MODEL`           | empty                                         | Model name the host knows.                                                       |
+| `POCKET_LLM_API_KEY`         | empty                                         | **Secret**, only in `.env`; empty for hosts without a key.                       |
+| `POCKET_LLM_TIMEOUT_SECONDS` | `60`                                          | Seconds to wait for the LLM host.                                                |
+| `KEYCLOAK_PORT`              | `8080`                                        | Host port of the optional test Keycloak.                                         |
+| `KEYCLOAK_ADMIN_PASSWORD`    | `admin`                                       | Admin password of the optional test Keycloak.                                    |
 
 The backend loads settings via `pydantic-settings` with the `POCKET_` prefix
 (`backend/app/config.py`). `POCKET_DATABASE_URL` is set to an absolute path inside the container by
 `docker-compose.yml`; locally the default is `sqlite:///./data/pocket.db`.
 
-**Secrets:** none are needed yet. The test Keycloak's passwords are public test values, so never
-expose that container to a network. When an LLM API key is added, it must live only in `.env`
-(git-ignored) and be documented as a placeholder in `.env.example` — never commit a real key.
+**Secrets:** none are needed unless you turn on the LLM fallback. The test Keycloak's passwords are
+public test values, so never expose that container to a network. The LLM API key
+(`POCKET_LLM_API_KEY`) must live only in `.env` (git-ignored) and be documented as a placeholder in
+`.env.example` — never commit a real key.
+
+## LLM fallback (optional)
+
+Recipes are read from the page's schema.org data first. If a page in the category `recipes` has
+none, Pocket can ask an LLM to read the recipe from the page text. It is **off by default**.
+
+**Privacy:** when it is on, the text of such pages (at most 20 000 characters) is sent to the host in
+`POCKET_LLM_BASE_URL`. Only use a host you trust with the pages you save.
+
+Any host with an OpenAI-compatible `chat/completions` API works (OpenAI, Ollama, the university's
+GWDG endpoint). In `.env`:
+
+    POCKET_LLM_PROVIDER=openai-compatible
+    POCKET_LLM_BASE_URL=https://llm.example.org/v1
+    POCKET_LLM_MODEL=<model name>
+    POCKET_LLM_API_KEY=<secret>
+
+The answer must pass the same validation as script-extracted recipes; otherwise the item is stored
+as `failed` with a reason. Recipes from the LLM carry `"source": "llm"`. A half-finished setup
+(provider without URL or model) stops the backend at startup.
 
 ## Keycloak login (optional)
 

@@ -1,8 +1,8 @@
 # Architecture
 
 > Status (2026-12-08): **M1 and M2 are built**: local saving, login (local, Keycloak, LDAP), sync,
-> recipe extraction from JSON-LD, web app with list, detail view, filters. The LLM fallback and
-> export are planned or in progress. Solid boxes in the diagrams exist and run; dashed boxes are
+> recipe extraction from JSON-LD with an optional LLM fallback, web app with list, detail view,
+> filters. Export is planned. Solid boxes in the diagrams exist and run; dashed boxes are
 > planned. This document is updated whenever components or data flows change.
 
 Project Pocket has four cooperating parts:
@@ -30,7 +30,7 @@ flowchart LR
         API["FastAPI backend<br/>(built: auth, items, recipes)"]
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: users, tokens, items)")]
         Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(DIY, lyrics planned)"]
-        LLM["LLM provider interface<br/>(built) + provider<br/>(open: issue #7)"]
+        LLM["LLM provider interface<br/>(built) + OpenAI-compatible<br/>provider (built, off by default)"]
         Export["Exporters<br/>CSV / Mealie<br/>(planned)"]
     end
 
@@ -233,8 +233,8 @@ See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and reje
 
 ## Main flow (built up to browsing; export planned)
 
-Saving, sync, script-based extraction and browsing are built. The LLM fallback (issue #7) and the
-export (issues #12–#14) are planned.
+Saving, sync, script-based extraction, the optional LLM fallback and browsing are built. The
+export (issues #12–#14) is planned.
 
 ```mermaid
 sequenceDiagram
@@ -283,7 +283,10 @@ local `SavedPage` in `packages/shared`. On the server, `saved_items` stores the 
 extraction result in three nullable columns (`extraction_status`, `extraction_data`,
 `extraction_error`; migration 0003). Extraction runs synchronously inside `POST /api/items` through
 the plugin registry in `backend/app/extraction/` (ADR 0004); a failure is stored, never raised. The
-recipe is served by its own endpoint so item lists stay small.
+recipe is served by its own endpoint so item lists stay small. When a recipes page has no JSON-LD
+Recipe and `POCKET_LLM_PROVIDER` is set, `app/extraction/llm_recipe.py` asks the LLM (the page text
+leaves the server) and validates the answer with the same `Recipe` model; `Recipe.source` is `script`
+or `llm`, stored inside `extraction_data` (no extra column). Invalid output is stored as `failed`.
 
 | Field                               | Meaning                                                                             |
 | ----------------------------------- | ----------------------------------------------------------------------------------- |

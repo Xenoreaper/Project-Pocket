@@ -98,6 +98,7 @@ const recipeKeys: KeysOf<Recipe> = {
   prepTime: true,
   cookTime: true,
   totalTime: true,
+  source: true,
 };
 const recipeResponseKeys: KeysOf<RecipeResponse> = { status: true, recipe: true, error: true };
 

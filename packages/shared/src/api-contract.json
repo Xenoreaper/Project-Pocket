@@ -188,6 +188,7 @@
         "name",
         "prepTime",
         "recipeYield",
+        "source",
         "steps",
         "totalTime"
       ],

@@ -149,6 +149,8 @@ export interface Recipe {
   prepTime: string | null;
   cookTime: string | null;
   totalTime: string | null;
+  /** "script" = read from the page's JSON-LD; "llm" = guessed by the LLM fallback (check it). */
+  source: "script" | "llm";
 }
 
 /**
@@ -294,7 +296,8 @@ export function isRecipe(value: unknown): value is Recipe {
     isNullableString(value.recipeYield) &&
     isNullableString(value.prepTime) &&
     isNullableString(value.cookTime) &&
-    isNullableString(value.totalTime)
+    isNullableString(value.totalTime) &&
+    (value.source === "script" || value.source === "llm")
   );
 }
 

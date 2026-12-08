@@ -44,6 +44,15 @@ services:
       POCKET_LDAP_USER_FILTER:
       POCKET_LDAP_ID_ATTRIBUTE:
       POCKET_LDAP_DISPLAY_NAME_ATTRIBUTE:
+      # Optional LLM fallback for extraction; off while POCKET_LLM_PROVIDER is
+      # empty. The page text is sent to POCKET_LLM_BASE_URL. See README, "LLM fallback".
+      POCKET_LLM_PROVIDER: ${POCKET_LLM_PROVIDER:-}
+      POCKET_LLM_BASE_URL: ${POCKET_LLM_BASE_URL:-}
+      POCKET_LLM_MODEL: ${POCKET_LLM_MODEL:-}
+      # SECRET: API key of the LLM host, set in .env only.
+      POCKET_LLM_API_KEY: ${POCKET_LLM_API_KEY:-}
+      # No value: passed on only if set, otherwise config.py's default (60) applies.
+      POCKET_LLM_TIMEOUT_SECONDS:
     ports:
       # Handy for API docs (http://localhost:8000/docs) and for the extension.
       - "${BACKEND_PORT:-8000}:8000"
