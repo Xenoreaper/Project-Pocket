@@ -16,6 +16,7 @@ import type { SyncedItem } from "@project-pocket/shared/api";
 import ItemDetail from "./ItemDetail";
 import ItemList from "./ItemList";
 import LoginView from "./LoginView";
+import { DEFAULT_QUERY, type ItemQuery } from "./pocketApi";
 import { completeKeycloakLogin, isLoginCallback } from "./oidc";
 import { endSession, getValidToken, loadSession, saveSession, type Session } from "./session";
 
@@ -29,9 +30,11 @@ export default function App({ navigate }: AppProps) {
   // The lazy initializer runs once and reads a login from an earlier visit.
   const [session, setSession] = useState<Session | null>(() => loadSession());
   // The view: null = the list, an item = its detail view. The list's page
-  // (offset) is kept here too, so "Back" returns to the page the user left.
+  // (offset) and the filters are kept here too, so "Back" returns to the
+  // same result the user left.
   const [openItem, setOpenItem] = useState<SyncedItem | null>(null);
   const [listOffset, setListOffset] = useState(0);
+  const [filters, setFilters] = useState<ItemQuery>(DEFAULT_QUERY);
   const [notice, setNotice] = useState<string | null>(null);
   // True while we finish a Keycloak login after the redirect back.
   const [finishing, setFinishing] = useState(() => isLoginCallback(window.location.search));
@@ -89,10 +92,17 @@ export default function App({ navigate }: AppProps) {
       updateSession(null);
       setOpenItem(null);
       setListOffset(0);
+      setFilters(DEFAULT_QUERY);
       setNotice(message);
     },
     [updateSession],
   );
+
+  /** Apply new filters or sort order. A different result set starts on its first page. */
+  function changeFilters(next: ItemQuery) {
+    setFilters(next);
+    setListOffset(0);
+  }
 
   /** Log out: forget the session at once, then tell the server in the background. */
   function logout() {
@@ -100,6 +110,7 @@ export default function App({ navigate }: AppProps) {
     updateSession(null);
     setOpenItem(null);
     setListOffset(0);
+    setFilters(DEFAULT_QUERY);
     setNotice(null);
     if (ending) void endSession(ending);
   }
@@ -146,6 +157,8 @@ export default function App({ navigate }: AppProps) {
             getToken={getToken}
             onExpired={expire}
             offset={listOffset}
+            filters={filters}
+            onFiltersChange={changeFilters}
             onOffsetChange={setListOffset}
             onOpen={setOpenItem}
           />
