@@ -24,6 +24,8 @@ export const API_ROUTES = {
   logout: "/api/auth/logout",
   me: "/api/auth/me",
   items: "/api/items",
+  // `PATCH` edits tags and note of one item; use `itemRoute(id)`.
+  item: "/api/items/{item_id}",
   // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
   itemRecipe: "/api/items/{item_id}/recipe",
   // `POST` queues one item for extraction again; use `extractRoute(id)`.
@@ -32,14 +34,25 @@ export const API_ROUTES = {
   itemFacets: "/api/items/facets",
 } as const;
 
-/** Path of `GET /api/items/{id}/recipe` for one item. */
+/** Path of `PATCH /api/items/{id}` for one item. */
+export function itemRoute(itemId: string): string {
+  return API_ROUTES.item.replace("{item_id}", encodeURIComponent(itemId));
+}
+
+/** Path of `GET` and `PUT /api/items/{id}/recipe` for one item. */
 export function recipeRoute(itemId: string): string {
   return API_ROUTES.itemRecipe.replace("{item_id}", encodeURIComponent(itemId));
 }
 
-/** Path of `POST /api/items/{id}/extract` for one item. */
-export function extractRoute(itemId: string): string {
-  return API_ROUTES.itemExtract.replace("{item_id}", encodeURIComponent(itemId));
+/**
+ * Path of `POST /api/items/{id}/extract` for one item.
+ *
+ * @param discardEdit true adds `?discard_edit=true`: the user confirmed that their
+ *   edited ("done") recipe may be thrown away. Without it the server answers 409.
+ */
+export function extractRoute(itemId: string, discardEdit = false): string {
+  const path = API_ROUTES.itemExtract.replace("{item_id}", encodeURIComponent(itemId));
+  return discardEdit ? `${path}?discard_edit=true` : path;
 }
 
 /** Prefix of tokens from a local login. Keycloak tokens are JWTs without it. */
@@ -136,8 +149,9 @@ export interface SyncedItem {
   syncedAt: string;
   /**
    * State of the server's extraction: "pending" (queued or running in the
-   * background), "ok", "failed" or "not_applicable"; null for items saved before
-   * extraction existed (the server queues those).
+   * background), "ok", "failed", "not_applicable" or "done" (the user edited the
+   * recipe and so confirmed it; protected from re-extraction); null for items saved
+   * before extraction existed (the server queues those).
    */
   extractionStatus: string | null;
 }
@@ -160,14 +174,27 @@ export interface Recipe {
   prepTime: string | null;
   cookTime: string | null;
   totalTime: string | null;
-  /** "script" = read from the page's JSON-LD; "llm" = guessed by the LLM fallback (check it). */
-  source: "script" | "llm";
+  /**
+   * "script" = read from the page's JSON-LD; "llm" = guessed by the LLM fallback (check
+   * it); "manual" = edited or written by the user (the server sets it on save).
+   */
+  source: "script" | "llm" | "manual";
 }
 
 /**
- * Response of `GET /api/items/{id}/recipe`. `status` is "pending" (still being
- * extracted), "ok", "failed" or "not_applicable" (null if the item was never
- * extracted); `recipe` is set only for "ok" and `error` only for "failed".
+ * Body of `PATCH /api/items/{id}`: the fields a user may edit. A field that is
+ * left out stays unchanged.
+ */
+export interface ItemUpdate {
+  tags?: string[];
+  note?: string;
+}
+
+/**
+ * Response of `GET` and `PUT /api/items/{id}/recipe`. `status` is "pending" (still
+ * being extracted), "ok", "failed", "not_applicable" or "done" (edited by the user;
+ * null if the item was never extracted); `recipe` is set only for "ok" and "done",
+ * `error` only for "failed".
  */
 export interface RecipeResponse {
   status: string | null;
@@ -308,7 +335,7 @@ export function isRecipe(value: unknown): value is Recipe {
     isNullableString(value.prepTime) &&
     isNullableString(value.cookTime) &&
     isNullableString(value.totalTime) &&
-    (value.source === "script" || value.source === "llm")
+    (value.source === "script" || value.source === "llm" || value.source === "manual")
   );
 }
 
@@ -362,7 +389,12 @@ export function apiErrorMessage(status: number, body: unknown): string {
     }
     const firstProblem: unknown = Array.isArray(body.detail) ? body.detail[0] : undefined;
     if (isRecord(firstProblem) && typeof firstProblem.msg === "string") {
-      return `Invalid input: ${firstProblem.msg}`;
+      // `loc` is the path to the bad field, e.g. ["body", "name"]; name the field so
+      // the user knows what to fix ("Invalid input: name: String should have...").
+      const field = Array.isArray(firstProblem.loc)
+        ? firstProblem.loc.filter((part) => part !== "body").join(" ")
+        : "";
+      return `Invalid input: ${field ? `${field}: ` : ""}${firstProblem.msg}`;
     }
   }
   return `The server answered with HTTP ${status}.`;

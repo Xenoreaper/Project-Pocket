@@ -5,10 +5,12 @@
  *
  * The metadata comes from the list item that was clicked, so it shows at once.
  * Only the recipe needs a request (`GET /api/items/{id}/recipe`); while that
- * loads, fails or finds nothing, the metadata stays visible.
+ * loads, fails or finds nothing, the metadata stays visible. "Edit" opens the form
+ * (`ItemEditor`) for the recipe, tags and note; a saved recipe counts as confirmed.
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
+import ItemEditor from "./ItemEditor";
 import { formatDate, formatDuration, recipeProblems, safeHref, siteOf } from "./itemFormat";
 import { AuthExpiredError, fetchRecipe, requestExtraction } from "./pocketApi";
 
@@ -26,7 +28,8 @@ interface ItemDetailProps {
 /** UI state of the recipe request. */
 type RecipeState =
   | { status: "loading" }
-  | { status: "recipe"; recipe: Recipe }
+  // `extraction` is "ok" (extracted by the server) or "done" (edited by the user).
+  | { status: "recipe"; recipe: Recipe; extraction: string }
   // The server answered, but there is no recipe. `extraction` is the API's status
   // (null = never extracted), `reason` its `error` text, if any.
   | { status: "none"; extraction: string | null; reason: string | null }
@@ -138,6 +141,15 @@ function ExtractionBadge({ state }: { state: RecipeState }) {
     );
   }
 
+  // "done" = the user edited and so confirmed the recipe (ADR 0009): always green, text first.
+  if (state.extraction === "done") {
+    return (
+      <div className="status-badge-box">
+        <span className="status-badge status-green">Confirmed</span>
+        <span className="status-source">Edited by you</span>
+      </div>
+    );
+  }
   const problems = recipeProblems(state.recipe);
   // "llm" = guessed by the AI fallback, "script" = read from the page's own data.
   const source = state.recipe.source === "llm" ? "Extracted by AI" : "From page data";
@@ -161,8 +173,20 @@ function ExtractionBadge({ state }: { state: RecipeState }) {
 }
 
 /** Detail view of one item, with its recipe. */
-export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDetailProps) {
+export default function ItemDetail({
+  item: openedItem,
+  getToken,
+  onExpired,
+  onBack,
+}: ItemDetailProps) {
+  // The opened item, kept in state so a saved edit (tags, note) shows at once. A
+  // different item resets it, because the parent mounts a new detail view for it.
+  const [item, setItem] = useState<SyncedItem>(openedItem);
   const [state, setState] = useState<RecipeState>({ status: "loading" });
+  // True while the edit form is open.
+  const [editing, setEditing] = useState(false);
+  // True while the "discard your edit?" question is shown.
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   // Incrementing this re-runs the effect: the Retry button.
   const [attempt, setAttempt] = useState(0);
 
@@ -174,10 +198,11 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
       .then((token) => fetchRecipe(token, item.id))
       .then((response) => {
         if (cancelled) return;
-        // Only "ok" carries a recipe; "failed", "not_applicable" and null do not.
+        // "failed", "not_applicable", "pending" and null carry no recipe.
         setState(
-          response.status === "ok" && response.recipe
-            ? { status: "recipe", recipe: response.recipe }
+          // "ok" (extracted) and "done" (edited by the user) carry a recipe.
+          (response.status === "ok" || response.status === "done") && response.recipe
+            ? { status: "recipe", recipe: response.recipe, extraction: response.status }
             : { status: "none", extraction: response.status, reason: response.error },
         );
       })
@@ -210,10 +235,11 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
    * "Try again" for a failed extraction: ask the server to queue the item once
    * more, then reload; the badge then shows "Extracting…" until the worker is done.
    */
-  function extractAgain() {
+  function extractAgain(discardEdit = false) {
+    setConfirmingDiscard(false);
     setState({ status: "loading" });
     getToken()
-      .then((token) => requestExtraction(token, item.id))
+      .then((token) => requestExtraction(token, item.id, discardEdit))
       .then(() => setAttempt((value) => value + 1))
       .catch((error: unknown) => {
         if (error instanceof AuthExpiredError) {
@@ -227,7 +253,24 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
       });
   }
 
+  /** The recipe was stored (status "done"): load it again and show the new status. */
+  function recipeSaved() {
+    setItem((current) => ({ ...current, extractionStatus: "done" }));
+    retry();
+  }
+
+  /** Everything was saved: show the new tags and note and close the form. */
+  function saved(updated: SyncedItem) {
+    // `updated` is the PATCH answer or the item as it was; keep the "done" status either way.
+    setItem((current) => ({ ...updated, extractionStatus: current.extractionStatus }));
+    setEditing(false);
+  }
+
   const href = safeHref(item.url);
+  // The recipe the form starts from: the loaded one, or none (failed page, create by hand).
+  const editableRecipe = state.status === "recipe" ? state.recipe : null;
+  // Edit is offered once we know what the server has (not while loading or after an error).
+  const canEdit = !editing && (state.status === "recipe" || state.status === "none");
 
   return (
     <article className="detail">
@@ -252,6 +295,11 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
         ) : (
           <p className="muted">The address of this page cannot be opened safely.</p>
         )}
+        {canEdit && (
+          <button type="button" className="secondary" onClick={() => setEditing(true)}>
+            Edit
+          </button>
+        )}
         <ul className="chips">
           <li>{item.categoryLabel}</li>
           {item.tags.map((tag) => (
@@ -267,6 +315,18 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
           </>
         )}
       </section>
+
+      {editing && (
+        <ItemEditor
+          item={item}
+          recipe={editableRecipe}
+          getToken={getToken}
+          onExpired={onExpired}
+          onRecipeSaved={recipeSaved}
+          onSaved={saved}
+          onCancel={() => setEditing(false)}
+        />
+      )}
 
       <section className="card">
         {state.status === "loading" && <p className="muted">Loading the recipe…</p>}
@@ -295,13 +355,33 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
               Pocket can read.
             </p>
             {state.extraction === "failed" && (
-              <button type="button" className="secondary" onClick={extractAgain}>
+              <button type="button" className="secondary" onClick={() => extractAgain()}>
                 Try again
               </button>
             )}
           </>
         )}
         {state.status === "recipe" && <RecipeSection recipe={state.recipe} />}
+        {/* Re-extracting would replace the user's edit, so it needs a confirmation first. */}
+        {state.status === "recipe" && state.extraction === "done" && !confirmingDiscard && (
+          <button type="button" className="secondary" onClick={() => setConfirmingDiscard(true)}>
+            Extract again from the page
+          </button>
+        )}
+        {confirmingDiscard && (
+          <div role="alertdialog" aria-label="Discard your edit?">
+            <p className="error">
+              This replaces your edited recipe with a fresh extraction from the saved page. Your
+              changes to the recipe are lost.
+            </p>
+            <button type="button" onClick={() => extractAgain(true)}>
+              Yes, discard my edit
+            </button>{" "}
+            <button type="button" className="secondary" onClick={() => setConfirmingDiscard(false)}>
+              Keep my edit
+            </button>
+          </div>
+        )}
       </section>
     </article>
   );

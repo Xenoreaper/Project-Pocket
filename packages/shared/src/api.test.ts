@@ -11,6 +11,7 @@ import {
   isItemFacets,
   isItemListResponse,
   extractRoute,
+  itemRoute,
   isRecipeResponse,
   recipeRoute,
   isLoginResponse,
@@ -144,6 +145,18 @@ describe("isRecipeResponse / recipeRoute", () => {
     expect(isRecipeResponse({ status: "pending", recipe: null, error: null })).toBe(true);
   });
 
+  it("accepts a done response with a manual recipe", () => {
+    const manual = { ...recipe, source: "manual" };
+
+    expect(isRecipeResponse({ status: "done", recipe: manual, error: null })).toBe(true);
+  });
+
+  it("rejects an unknown recipe source", () => {
+    const odd = { ...recipe, source: "magic" };
+
+    expect(isRecipeResponse({ status: "ok", recipe: odd, error: null })).toBe(false);
+  });
+
   it("rejects a recipe with a broken step", () => {
     const broken = { ...recipe, steps: [{ section: null }] };
 
@@ -153,6 +166,12 @@ describe("isRecipeResponse / recipeRoute", () => {
   it("fills the item ID into the route", () => {
     expect(recipeRoute("a b")).toBe("/api/items/a%20b/recipe");
     expect(extractRoute("a b")).toBe("/api/items/a%20b/extract");
+    expect(itemRoute("a b")).toBe("/api/items/a%20b");
+  });
+
+  it("adds discard_edit only when the user confirmed it", () => {
+    expect(extractRoute("x", true)).toBe("/api/items/x/extract?discard_edit=true");
+    expect(extractRoute("x", false)).toBe("/api/items/x/extract");
   });
 });
 
@@ -216,6 +235,12 @@ describe("apiErrorMessage", () => {
     expect(apiErrorMessage(422, body)).toBe(
       "Invalid input: String should have at least 8 characters",
     );
+  });
+
+  it("names the field of a validation error", () => {
+    const body = { detail: [{ loc: ["body", "recipeYield"], msg: "Input should be a string" }] };
+
+    expect(apiErrorMessage(422, body)).toBe("Invalid input: recipeYield: Input should be a string");
   });
 
   it("falls back to the status code", () => {

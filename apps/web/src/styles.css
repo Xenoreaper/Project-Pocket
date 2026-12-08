@@ -150,7 +150,8 @@ label {
   color: var(--muted);
 }
 
-input {
+input,
+textarea {
   display: block;
   width: 100%;
   margin-top: 4px;
@@ -419,4 +420,22 @@ select {
     align-items: flex-start;
     text-align: left;
   }
+}
+
+/* Edit form (detail view): textareas can be resized downwards only; times sit side by side. */
+textarea {
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.edit-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
+  gap: 0 12px;
+}
+
+.edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

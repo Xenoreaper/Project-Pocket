@@ -14,15 +14,35 @@ coding agent, following `AGENTS.md`.
 - **Works:** saving pages, tag filter, sorting and category management in the popup (Chromium +
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
   from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
+  editing of recipes, tags and note in the detail view (#10, unmerged);
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** background extraction (#43) in review; exports by the
+- **Next:** background extraction (#43) and editing recipes (#10, builds on #43) in review; exports by the
   teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
   badges (#42, #43) in a real browser, also at phone width; background extraction on the real
-  server (upload speed, restart, "Try again").
+  server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge and the
+  discard question (#10) in a real browser, also at phone width.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-08: edit recipes, tags and note (#10)
+
+- Why: extraction is often imperfect; M4 needs edits that later extractions do not overwrite. Design
+  agreed in the issue; reasoning in ADR 0009. Builds on #43 (branch `feat/43-background-extraction`).
+- Backend: `PUT /api/items/{id}/recipe` stores the edited `Recipe` (validated by the model and
+  `clean_manual_recipe`), sets status `done` and `source` `manual`. `PATCH /api/items/{id}` edits tags and
+  note (and sets `updated_at`, so an older upload cannot overwrite it). Both owner only. No migration.
+- Protection of "done": `_copy_payload` keeps recipe and status on a newer upload; the worker only takes
+  "pending" and writes only if still pending; `POST /extract` answers 409 unless `?discard_edit=true`.
+- Web: "Edit" form (`ItemEditor.tsx`), "Confirmed" green badge, inline question before discarding an
+  edit, hand-written recipe for a failed page. `apiErrorMessage` now names the field of a 422 list.
+- Verified: `make verify` green (backend 96.6 % coverage, Vitest for shared and web). New tests in
+  `backend/tests/test_edit.py` and `apps/web/src/ItemEditor.test.tsx`.
+- Not verified: the form and the badge in a real browser (Chrome, Firefox, phone width); the pull
+  request lists the manual steps.
+- Next: merge #43 first, then this; expect conflicts with the export branch in `items.py`, `api.ts`
+  and the contract file.
 
 ### 2026-12-08: extraction in the background (#43)
 

@@ -302,10 +302,14 @@ stored, never raised. The queue is the database, so a restart loses nothing; ite
 NULL (synced before extraction existed) are queued once at startup. A failed LLM request is
 retried (3 attempts in total, delay 30 s then 60 s); "no recipe" is final. If an item is edited
 while it is being extracted, the stale result is dropped. The
-recipe is served by its own endpoint so item lists stay small. When a recipes page has no JSON-LD
+recipe is served by its own endpoint so item lists stay small. The user can edit it
+(`PUT /api/items/{id}/recipe`, ADR 0009): the edited recipe is stored in the same column with
+status `done` and `source` `manual`, and is protected: a newer upload, the worker and
+`POST .../extract` (409 without `?discard_edit=true`) leave it alone. `PATCH /api/items/{id}`
+edits tags and note. When a recipes page has no JSON-LD
 Recipe and `POCKET_LLM_PROVIDER` is set, `app/extraction/llm_recipe.py` asks the LLM (the page text
-leaves the server) and validates the answer with the same `Recipe` model; `Recipe.source` is `script`
-or `llm`, stored inside `extraction_data` (no extra column). Invalid output is stored as `failed`.
+leaves the server) and validates the answer with the same `Recipe` model; `Recipe.source` is `script`,
+`llm` or `manual`, stored inside `extraction_data` (no extra column). Invalid output is stored as `failed`.
 
 | Field                               | Meaning                                                                             |
 | ----------------------------------- | ----------------------------------------------------------------------------------- |

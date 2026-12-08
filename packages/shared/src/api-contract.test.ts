@@ -21,6 +21,7 @@ import {
   type Credentials,
   type ItemFacets,
   type ItemListResponse,
+  type ItemUpdate,
   type LoginResponse,
   type OidcConfig,
   type Recipe,
@@ -100,6 +101,7 @@ const recipeKeys: KeysOf<Recipe> = {
   totalTime: true,
   source: true,
 };
+const itemUpdateKeys: KeysOf<Required<ItemUpdate>> = { tags: true, note: true };
 const recipeResponseKeys: KeysOf<RecipeResponse> = { status: true, recipe: true, error: true };
 
 /** Each TypeScript type with the backend schema it must mirror. */
@@ -119,6 +121,7 @@ const PAIRS: [typeName: string, keys: Record<string, true>, backendSchema: strin
   ["RecipeStep", recipeStepKeys, "RecipeStep"],
   ["Recipe", recipeKeys, "Recipe"],
   ["RecipeResponse", recipeResponseKeys, "RecipeResponse"],
+  ["ItemUpdate", itemUpdateKeys, "ItemUpdate"],
 ];
 
 /** The contract's schemas, typed loosely so a name can be looked up by string. */
