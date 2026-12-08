@@ -9,7 +9,7 @@
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
-import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
+import { formatDate, formatDuration, recipeProblems, safeHref, siteOf } from "./itemFormat";
 import { AuthExpiredError, fetchRecipe } from "./pocketApi";
 
 interface ItemDetailProps {
@@ -27,7 +27,9 @@ interface ItemDetailProps {
 type RecipeState =
   | { status: "loading" }
   | { status: "recipe"; recipe: Recipe }
-  | { status: "none" } // the server answered, but there is no recipe
+  // The server answered, but there is no recipe. `extraction` is the API's status
+  // (null = never extracted), `reason` its `error` text, if any.
+  | { status: "none"; extraction: string | null; reason: string | null }
   | { status: "error"; message: string };
 
 /** Heading and value pairs of a recipe's yield and times, skipping missing ones. */
@@ -98,6 +100,57 @@ function RecipeSection({ recipe }: { recipe: Recipe }) {
   );
 }
 
+/**
+ * The status badge in the header: says whether a recipe was extracted, what
+ * is missing and who extracted it. The state is always written as text, so it
+ * does not depend on the colour (accessibility).
+ *
+ * Renders nothing while the recipe loads or the request failed (then the
+ * extraction state is unknown).
+ */
+function ExtractionBadge({ state }: { state: RecipeState }) {
+  if (state.status === "loading" || state.status === "error") return null;
+
+  if (state.status === "none") {
+    // null = synced before extraction existed; anything else = no usable recipe.
+    if (state.extraction === null) {
+      return (
+        <div className="status-badge-box">
+          <span className="status-badge status-grey">Not extracted yet</span>
+          <p className="status-detail">Save the page again and sync to extract it.</p>
+        </div>
+      );
+    }
+    return (
+      <div className="status-badge-box">
+        <span className="status-badge status-red">No recipe</span>
+        {state.reason && <p className="status-detail">{state.reason}</p>}
+      </div>
+    );
+  }
+
+  const problems = recipeProblems(state.recipe);
+  // "llm" = guessed by the AI fallback, "script" = read from the page's own data.
+  const source = state.recipe.source === "llm" ? "Extracted by AI" : "From page data";
+  return (
+    <div className="status-badge-box">
+      {problems.length > 0 ? (
+        <>
+          <span className="status-badge status-yellow">Incomplete recipe</span>
+          <ul className="status-detail">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <span className="status-badge status-green">Complete</span>
+      )}
+      <span className="status-source">{source}</span>
+    </div>
+  );
+}
+
 /** Detail view of one item, with its recipe. */
 export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDetailProps) {
   const [state, setState] = useState<RecipeState>({ status: "loading" });
@@ -116,7 +169,7 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
         setState(
           response.status === "ok" && response.recipe
             ? { status: "recipe", recipe: response.recipe }
-            : { status: "none" },
+            : { status: "none", extraction: response.status, reason: response.error },
         );
       })
       .catch((error: unknown) => {
@@ -153,7 +206,10 @@ export default function ItemDetail({ item, getToken, onExpired, onBack }: ItemDe
       </button>
 
       <section className="card">
-        <h2>{item.title}</h2>
+        <div className="detail-header">
+          <h2>{item.title}</h2>
+          <ExtractionBadge state={state} />
+        </div>
         <p className="muted">
           {siteOf(item)} · saved {formatDate(item.savedAt)}
         </p>

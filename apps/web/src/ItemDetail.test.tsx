@@ -8,7 +8,7 @@ import type { Recipe } from "@project-pocket/shared/api";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { formatDuration } from "./itemFormat";
+import { formatDuration, hasAmount, recipeProblems } from "./itemFormat";
 import { PAGE_SIZE } from "./ItemList";
 import { headerOf, installFetch, json, makeItem } from "./test-helpers";
 
@@ -237,5 +237,138 @@ describe("item detail view", () => {
     // The list was reloaded with the offset of page two, not page one.
     expect(offsets.at(-1)).toBe(String(PAGE_SIZE));
     expect(screen.queryByRole("button", { name: "Back to the list" })).not.toBeInTheDocument();
+  });
+});
+
+describe("hasAmount", () => {
+  it("accepts digits and unicode fractions", () => {
+    expect(hasAmount("200 g spaghetti")).toBe(true);
+    expect(hasAmount("½ cup sugar")).toBe(true);
+    expect(hasAmount("salt, ¼ tsp")).toBe(true);
+    expect(hasAmount("⅓ onion")).toBe(true);
+  });
+
+  it("rejects lines without a number", () => {
+    expect(hasAmount("salt")).toBe(false);
+    expect(hasAmount("a pinch of pepper")).toBe(false);
+    expect(hasAmount("")).toBe(false);
+  });
+});
+
+describe("recipeProblems", () => {
+  it("is empty for a complete recipe", () => {
+    expect(recipeProblems(makeRecipe())).toEqual([]);
+  });
+
+  it("lists every missing part", () => {
+    expect(recipeProblems(makeRecipe({ steps: [] }))).toEqual(["No instructions"]);
+    expect(recipeProblems(makeRecipe({ ingredients: [] }))).toEqual(["No ingredients"]);
+    expect(recipeProblems(makeRecipe({ ingredients: ["2 eggs", "salt"] }))).toEqual([
+      "Some ingredients have no amount",
+    ]);
+  });
+});
+
+describe("extraction status badge in the detail view", () => {
+  it("shows a red 'No recipe' badge with the reason of a failed extraction", async () => {
+    await openDetails(
+      () =>
+        json({
+          status: "failed",
+          recipe: null,
+          error: "No schema.org Recipe found in the page data. The LLM request failed.",
+        }),
+      { extractionStatus: "failed" },
+    );
+    const badge = await screen.findByText("No recipe");
+    expect(badge).toHaveClass("status-red");
+    expect(screen.getByText(/The LLM request failed\./)).toBeInTheDocument();
+  });
+
+  it("shows 'No recipe' without a reason when the API sends none", async () => {
+    await openDetails(() => json({ status: "not_applicable", recipe: null, error: null }));
+    expect(await screen.findByText("No recipe")).toHaveClass("status-red");
+  });
+
+  it("shows a grey 'Not extracted yet' badge with a hint when the status is null", async () => {
+    await openDetails(() => json({ status: null, recipe: null, error: null }));
+    expect(await screen.findByText("Not extracted yet")).toHaveClass("status-grey");
+    expect(screen.getByText(/and sync to extract it/)).toBeInTheDocument();
+  });
+
+  it("shows a yellow 'Incomplete recipe' badge listing what is missing", async () => {
+    await openDetails(() =>
+      json({
+        status: "ok",
+        recipe: makeRecipe({ steps: [], ingredients: ["salt"] }),
+        error: null,
+      }),
+    );
+    expect(await screen.findByText("Incomplete recipe")).toHaveClass("status-yellow");
+    expect(screen.getByText("No instructions")).toBeInTheDocument();
+    expect(screen.getByText("Some ingredients have no amount")).toBeInTheDocument();
+    expect(screen.queryByText("No ingredients")).not.toBeInTheDocument();
+  });
+
+  it("reports missing ingredients", async () => {
+    await openDetails(() =>
+      json({ status: "ok", recipe: makeRecipe({ ingredients: [] }), error: null }),
+    );
+    expect(await screen.findByText("No ingredients")).toBeInTheDocument();
+  });
+
+  it("shows a quiet 'Complete' badge and the script source label", async () => {
+    await openDetails(() => json({ status: "ok", recipe: makeRecipe(), error: null }));
+    expect(await screen.findByText("Complete")).toHaveClass("status-green");
+    expect(screen.getByText("From page data")).toBeInTheDocument();
+    expect(screen.queryByText("Incomplete recipe")).not.toBeInTheDocument();
+  });
+
+  it("labels a recipe from the LLM fallback as extracted by AI", async () => {
+    await openDetails(() =>
+      json({ status: "ok", recipe: makeRecipe({ source: "llm" }), error: null }),
+    );
+    expect(await screen.findByText("Extracted by AI")).toBeInTheDocument();
+  });
+
+  it("shows no badge while loading or after a request error", async () => {
+    await openDetails(() => json({ detail: "boom" }, 500));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
+  });
+});
+
+describe("extraction status badge in the list", () => {
+  /** Render the list with one item of the given extraction status. */
+  async function renderList(extractionStatus: string | null) {
+    storePocketSession();
+    installFetch({
+      "GET /api/items": () => json({ items: [makeItem({ extractionStatus })], total: 1 }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Details: Pasta" });
+  }
+
+  it("shows a red 'No recipe' badge for a failed extraction", async () => {
+    await renderList("failed");
+    expect(screen.getByText("No recipe")).toHaveClass("status-red");
+  });
+
+  it("shows a grey 'Not extracted yet' badge for status null", async () => {
+    await renderList(null);
+    expect(screen.getByText("Not extracted yet")).toHaveClass("status-grey");
+  });
+
+  it("shows no badge for ok", async () => {
+    await renderList("ok");
+    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
+  });
+
+  it("shows no badge for not_applicable", async () => {
+    await renderList("not_applicable");
+    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
   });
 });

@@ -2,7 +2,7 @@
  * Small display helpers shared by the item list and the item detail view:
  * safe links, site name, dates and ISO-8601 durations.
  */
-import type { SyncedItem } from "@project-pocket/shared/api";
+import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 
 /**
  * Only http(s) addresses become links or images. A saved page's URL (and a
@@ -56,4 +56,33 @@ export function formatDuration(iso: string): string {
   if (seconds) parts.push(`${Number(seconds)} s`);
   // "PT" or "P" alone carries no information: show it unchanged.
   return parts.length > 0 ? parts.join(" ") : iso;
+}
+
+/**
+ * Heuristic: does this ingredient line state an amount?
+ *
+ * A line counts as having an amount if it contains a digit ("200 g flour") or
+ * a unicode fraction ("½ cup"). It is only a heuristic: "a pinch of salt" has
+ * an amount in practice but no digit, and is reported as missing. The regex
+ * character class covers ASCII digits and the fraction signs (U+00BC-U+00BE
+ * and U+2150-U+215E).
+ */
+export function hasAmount(ingredient: string): boolean {
+  return /[0-9¼-¾⅐-⅞]/.test(ingredient);
+}
+
+/**
+ * List what is missing from a recipe so the detail view can warn the user.
+ *
+ * @returns readable problems such as "No instructions"; empty if the recipe looks complete
+ */
+export function recipeProblems(recipe: Pick<Recipe, "ingredients" | "steps">): string[] {
+  const problems: string[] = [];
+  if (recipe.steps.length === 0) problems.push("No instructions");
+  if (recipe.ingredients.length === 0) {
+    problems.push("No ingredients");
+  } else if (recipe.ingredients.some((line) => !hasAmount(line))) {
+    problems.push("Some ingredients have no amount");
+  }
+  return problems;
 }

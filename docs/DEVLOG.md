@@ -15,26 +15,27 @@ coding agent, following `AGENTS.md`.
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
   from JSON-LD; web app with login, list, detail view with recipe, search, filters and sorting;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** exports by the teammate (#12–#14, not on GitHub yet); update the home server (it runs
-  the pre-#28 code) and try the LLM fallback there (#7 is merged, off by default).
-- **Open checks:** the Keycloak login in Firefox; web detail and filters in a real browser.
+- **Next:** LLM fallback (#7, built on its branch, not yet a pull request); exports by the
+  teammate (#12–#14, not on GitHub yet); update the home server (it runs the pre-#28 code).
+- **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
+  badges (#42) in a real browser, also at phone width.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
 
-### 2026-12-08: Keycloak web origins `*` for Firefox (#41)
+### 2026-12-08: extraction status badge in the web app (#42)
 
-- Why: Firefox's random `moz-extension://<uuid>` origin had to be added to the Keycloak client for
-  every installation; a second user hit "Invalid origin" right away. Chrome's origin is already
-  fixed by the manifest key.
-- Decision (team): `webOrigins: ["*"]` on the existing public PKCE client in both realm files, with
-  the trade-off in an ADR 0006 addendum. Rejected: a second client (backend and contract changes).
-- Changed: both realm files, README, `docs/DEPLOYMENT.md`, ADR 0006. The extension's "Invalid
-  origin" hint stays for older realms and foreign Keycloaks.
-- Verification: `make verify` and `make integration-test` passed; the reviewer subagent found no
-  must-fix points. The realm guard test was rewritten on purpose from "no `*`" to "`*` only".
-  **Unverified:** Firefox login without a manual entry (needs a
-  realm re-import or the edit in the admin console on the server).
+- Why: in a test with 15 pages, 6 extractions failed and the web app showed nothing about it.
+- Detail view: badge top right of the header. Red "No recipe" with the API's `error` text, yellow
+  "Incomplete recipe" with a list (no instructions, no ingredients, some ingredients without an
+  amount), grey "Not extracted yet" with a hint (status null), subtle green "Complete". A small
+  label says "Extracted by AI" (source `llm`) or "From page data" (source `script`).
+- List view: red "No recipe" for `failed`, grey "Not extracted yet" for null, nothing otherwise.
+- The amount heuristic is `hasAmount()` in `itemFormat.ts`: a digit or a unicode fraction counts as
+  an amount. "A pinch of salt" is therefore reported as missing; accepted as a heuristic.
+- Web app only; no API or contract change. Badges are text, so they do not rely on colour.
+- Verified: `make verify` green (web 77 tests, coverage limits met). Not verified: the look in a real
+  browser and at phone width (open manual check).
 
 ### 2026-12-08: four features by parallel agents, M2 documentation (#4)
 
