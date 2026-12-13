@@ -33,7 +33,7 @@ flowchart LR
         DB[("SQLite<br/>SQLModel + Alembic<br/>(built: users, tokens, items)")]
         Extract["Extraction plugins<br/>recipe (built, JSON-LD) / DIY / lyrics<br/>(DIY, lyrics planned)"]
         LLM["LLM provider interface<br/>(built) + OpenAI-compatible<br/>provider (built, off by default)"]
-        Export["Exporters<br/>recipe CSV + Mealie JSON<br/>(built, ADR 0007)"]
+        Export["Exporters<br/>recipe CSV + Mealie JSON<br/>+ shopping list<br/>(built, ADR 0007, 0011)"]
     end
 
     Mealie["Mealie instance<br/>(optional, manual push)"]
@@ -351,6 +351,7 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON (status `ok` or `done`)                                                        |
 | `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie (ADR 0007)                                                                             |
 | `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                                                                                     |
+| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes; `?format=markdown` (ADR 0011)                                            |
 | `GET /api/items/export.csv`          | planned | Export the whole item list as CSV                                                                              |
 
 ## Key design decisions

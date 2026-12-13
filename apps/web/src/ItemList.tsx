@@ -17,6 +17,8 @@ import { saveBlob } from "./download";
 import ExtractionBadge, { showsBadge } from "./ExtractionBadge";
 import { formatDate, safeHref, siteOf } from "./itemFormat";
 import ItemFilters from "./ItemFilters";
+import { ShoppingCheckbox, ShoppingListBar } from "./ShoppingList";
+import { useShoppingSelection } from "./useShoppingSelection";
 import {
   AuthExpiredError,
   downloadMealieExport,
@@ -93,6 +95,8 @@ export default function ItemList({
   // The categories and tags for the filter selects. Optional: if loading them
   // fails the list still works, the selects just stay empty.
   const [facets, setFacets] = useState<ItemFacets | null>(null);
+  // The recipes ticked for the shopping list (#14); lives here so paging keeps it.
+  const shopping = useShoppingSelection();
 
   // `useEffect` runs after the first render. Empty dependency list = only once
   // per mount (again after coming back from the detail view, which also picks
@@ -250,6 +254,7 @@ export default function ItemList({
     const to = offset + items.length;
     return (
       <>
+        <ShoppingListBar selection={shopping} getToken={getToken} onExpired={onExpired} />
         <ul className="items">
           {items.map((item) => {
             const href = safeHref(item.url);
@@ -284,6 +289,7 @@ export default function ItemList({
                     </li>
                   ))}
                 </ul>
+                {canExport && <ShoppingCheckbox item={item} selection={shopping} />}
                 {canExport && (
                   <div className="actions">
                     <button

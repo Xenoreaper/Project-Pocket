@@ -18,9 +18,11 @@ import {
   isMealiePushResponse,
   itemRoute,
   isRecipeResponse,
+  isShoppingListResponse,
   isSyncedItem,
   mealieExportRoute,
   recipeRoute,
+  shoppingListRoute,
   type AuthConfig,
   type Credentials,
   type ItemFacets,
@@ -30,6 +32,7 @@ import {
   type MealiePushResponse,
   type Recipe,
   type RecipeResponse,
+  type ShoppingListResponse,
   type SyncedItem,
 } from "@project-pocket/shared/api";
 
@@ -337,10 +340,14 @@ async function download(
   path: string,
   token: string,
   fallbackName: string,
+  init: RequestInit = {},
 ): Promise<DownloadedFile> {
   let response: Response;
   try {
-    response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+    response = await fetch(path, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${token}` },
+    });
   } catch {
     throw new ApiError("The server could not be reached.", 0);
   }
@@ -389,4 +396,53 @@ export async function sendRecipeToMealie(
     throw new ApiError("The server sent an unexpected Mealie answer.", 0);
   }
   return body;
+}
+
+/** Request options of `POST /api/shopping-list` with the selected item IDs as JSON. */
+function shoppingListInit(itemIds: string[]): RequestInit {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ itemIds }),
+  };
+}
+
+/**
+ * `POST /api/shopping-list`: the merged ingredients of several recipes.
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures
+ */
+export async function fetchShoppingList(
+  token: string,
+  itemIds: string[],
+): Promise<ShoppingListResponse> {
+  let body: unknown;
+  try {
+    const init = shoppingListInit(itemIds);
+    body = await request(shoppingListRoute(), {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+  if (!isShoppingListResponse(body)) {
+    throw new ApiError("The server sent an unexpected shopping list.", 0);
+  }
+  return body;
+}
+
+/** `POST /api/shopping-list?format=markdown`: the same list as a Markdown checklist file. */
+export async function downloadShoppingListMarkdown(
+  token: string,
+  itemIds: string[],
+): Promise<DownloadedFile> {
+  return download(
+    shoppingListRoute("markdown"),
+    token,
+    "shopping-list.md",
+    shoppingListInit(itemIds),
+  );
 }

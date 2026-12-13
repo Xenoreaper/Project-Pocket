@@ -1,0 +1,46 @@
+/* Styles of the shopping list (ShoppingList.tsx). A separate file so it does not
+   collide with edits of styles.css; it uses the same color variables. */
+
+/* The checkbox on a card. The global `input` rule makes fields full width, so it is
+   reset here. The label is the whole tap target (min 44px high for fingers). */
+.shopping-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.shopping-select input {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.shopping-bar {
+  margin-bottom: 12px;
+}
+
+.shopping-bar .actions {
+  margin-top: 0;
+}
+
+.shopping-result h3 {
+  margin: 16px 0 8px;
+}
+
+/* One ingredient per row; long names wrap instead of widening the page. */
+.shopping-lines {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.shopping-lines li {
+  padding: 2px 0;
+}
