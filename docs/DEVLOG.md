@@ -12,6 +12,10 @@ coding agent, following `AGENTS.md`.
 
 - **Storage usage and repair (#26):** built and tested (`make verify`, `make build-all`); real-browser
   smoke test (README, "Smoke test for storage usage and repair") open.
+
+- **Sign-up page (#27):** built and tested; the look in a real browser is unchecked.
+- **Web delete (#62):** built and tested (Vitest); "Delete" in the web detail view with an in-page
+  confirmation. Waiting for a real-browser check.
 - **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
   (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
   extension now deletes the server copy at the next sync (ADR 0012).
@@ -58,6 +62,33 @@ coding agent, following `AGENTS.md`.
 - Not done: the popup does not show the usage (the settings page does); "orphaned sync states" are
   not detectable locally and were left out.
 - Next: manual smoke test.
+
+### 2026-12-13: Sign-up page in the web app (#27)
+
+- Why: local accounts could only be created with `curl`.
+- What: `SignUpView.tsx` (username, password, repeat) opens from a "Create account" button on the
+  login form, shown only when `GET /api/auth/config` has `registrationEnabled` (the backend flag
+  already existed, so no backend or contract change). Client checks mirror `RegisterRequest`;
+  errors use `aria-invalid`, `aria-describedby`, `role="alert"` and move the focus to the first
+  invalid field. Server errors (409, 403, 422) are shown. After a successful registration the app
+  logs in with the same credentials (simpler than a "now log in" step). New `registerAccount` in
+  `pocketApi.ts`; one E2E test registers through the form.
+- Verified: Vitest (`SignUpView.test.tsx`: hidden when closed, validation, mismatch, 409, success);
+  see the pull request for `make verify` and `make e2e`. Not verified: look in a real browser and
+  at phone width.
+- Next: review and manual check.
+
+### 2026-12-13: Delete a saved page in the web app (#62)
+
+- Why: #19 added `DELETE /api/items/{id}`, but the web app had no Delete button.
+- What: `deleteItem` in `pocketApi.ts`; `ItemDetail.tsx` has a Delete button, an in-page question
+  (`role="alertdialog"`, no `window.confirm`) that warns the extension may upload the page again
+  (ADR 0012), focus moves to "Keep it" and back to "Delete" on cancel. Success and 404 (already
+  gone) go back to the list, which reloads; 401 uses the expiry handling; other errors show
+  `role="alert"`.
+- Verified: `src/ItemDelete.test.tsx` (6 tests: ask, cancel, success, 404, error, 401);
+  `make verify` green. Delete is hidden while the edit form is open (reviewer finding).
+  Not verified: real browser.
 
 ### 2026-12-13: Error and empty states, accessibility pass of the web app (#16)
 

@@ -31,6 +31,22 @@ test.describe("login and logout", () => {
     await expect(page.getByText("No synced pages yet.")).toBeVisible();
   });
 
+  test("sign-up through the form creates the account and logs in", async ({ page }) => {
+    // A random name, so repeated runs against the same database do not collide.
+    const username = `e2e-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByLabel("Username").fill(username);
+    await page.getByLabel("Password", { exact: true }).fill("e2e-test-password");
+    await page.getByLabel("Repeat password").fill("e2e-test-password");
+    await page.getByRole("button", { name: "Create account" }).click();
+
+    // Registration plus the automatic login ends in the (empty) list.
+    await expect(page.getByRole("heading", { name: "Your pocket" })).toBeVisible();
+  });
+
   test("the session survives a reload and logout ends it", async ({ page, request }) => {
     const user = await createUser(request);
     await loginViaUi(page, user);

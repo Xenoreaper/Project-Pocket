@@ -8,14 +8,21 @@
  * loads, fails or finds nothing, the metadata stays visible. "Edit" opens the form
  * (`ItemEditor`) for the recipe, tags and note; a saved recipe counts as confirmed.
  * The status badge lives in the list (`ExtractionBadge`), not here. Below a loaded recipe the
- * export buttons (`ExportActions`) are the same as in the list.
+ * export buttons (`ExportActions`) are the same as in the list. "Delete" removes the page
+ * from the server after an in-page confirmation (no `window.confirm`) and returns to the list.
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useRef, useState } from "react";
 import ExportActions from "./ExportActions";
 import ItemEditor from "./ItemEditor";
 import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
-import { AuthExpiredError, fetchRecipe, requestExtraction } from "./pocketApi";
+import {
+  ApiError,
+  AuthExpiredError,
+  deleteItem,
+  fetchRecipe,
+  requestExtraction,
+} from "./pocketApi";
 
 interface ItemDetailProps {
   /** The item that was opened in the list. */
@@ -121,6 +128,16 @@ export default function ItemDetail({
   const [editing, setEditing] = useState(false);
   // True while the "discard your edit?" question is shown.
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  // True while the "delete this page?" question is shown.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // True while the DELETE request runs (disables the buttons against double clicks).
+  const [deleting, setDeleting] = useState(false);
+  // Why the delete failed, shown with role="alert"; null = no error.
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Focus handling: the safe "Keep it" button gets focus when the question opens,
+  // and the "Delete" button gets it back when the question is closed again.
+  const keepButtonRef = useRef<HTMLButtonElement>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   // Incrementing this re-runs the effect: the Retry button.
   const [attempt, setAttempt] = useState(0);
   // Focus targets. The heading gets focus when the view opens (the list's button that
@@ -218,6 +235,44 @@ export default function ItemDetail({
     setEditing(false);
   }
 
+  // Move focus into the question when it opens (keyboard and screen-reader users
+  // would otherwise stay on a button that has just disappeared).
+  useEffect(() => {
+    if (confirmingDelete) keepButtonRef.current?.focus();
+  }, [confirmingDelete]);
+
+  /** Close the question without deleting and give focus back to "Delete". */
+  function cancelDelete() {
+    setConfirmingDelete(false);
+    setDeleteError(null);
+    // The Delete button is rendered again after this state change; focus it afterwards.
+    setTimeout(() => deleteButtonRef.current?.focus(), 0);
+  }
+
+  /**
+   * Delete the page on the server, then go back to the list (which reloads and so
+   * no longer shows it). A 404 means it is already gone, which is what we wanted.
+   */
+  function confirmDelete() {
+    setDeleting(true);
+    setDeleteError(null);
+    getToken()
+      .then((token) => deleteItem(token, item.id))
+      .then(onBack)
+      .catch((error: unknown) => {
+        if (error instanceof AuthExpiredError) {
+          onExpired(error.message);
+          return;
+        }
+        if (error instanceof ApiError && error.status === 404) {
+          onBack();
+          return;
+        }
+        setDeleting(false);
+        setDeleteError(error instanceof Error ? error.message : "Could not delete the page.");
+      });
+  }
+
   const href = safeHref(item.url);
   // The recipe the form starts from: the loaded one, or none (failed page, create by hand).
   const editableRecipe = state.status === "recipe" ? state.recipe : null;
@@ -255,6 +310,48 @@ export default function ItemDetail({
           >
             Edit
           </button>
+        )}{" "}
+        {/* Hidden while editing: deleting would drop the unsaved form without asking. */}
+        {!confirmingDelete && !editing && (
+          <button
+            ref={deleteButtonRef}
+            type="button"
+            className="btn-secondary"
+            onClick={() => setConfirmingDelete(true)}
+          >
+            Delete
+          </button>
+        )}
+        {confirmingDelete && (
+          <div role="alertdialog" aria-label="Delete this page?">
+            <p className="error">
+              This removes the page and its recipe from your pocket on the server. The browser
+              extension keeps its own copy: if it still has the page and you change it there, it may
+              upload the page again. Delete it in the extension too if you want it gone.
+            </p>
+            {deleteError && (
+              <p className="error" role="alert">
+                {deleteError}
+              </p>
+            )}
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={deleting}
+              onClick={confirmDelete}
+            >
+              Yes, delete this page
+            </button>{" "}
+            <button
+              ref={keepButtonRef}
+              type="button"
+              className="btn-secondary"
+              disabled={deleting}
+              onClick={cancelDelete}
+            >
+              Keep it
+            </button>
+          </div>
         )}
         <ul className="chips">
           <li>{item.categoryLabel}</li>
