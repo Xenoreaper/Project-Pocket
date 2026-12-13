@@ -167,6 +167,8 @@ recipe page, and keep Project Pocket pinned so the toolbar badge is visible.
 
 1. Right-click the page and choose **Save to Pocket ▸ Recipes**. Expected: the badge shows `✓`.
 2. Save the **same URL** again. Expected: the badge shows `↻` and the popup still has one card.
+   Also save it once with a tracking suffix, e.g. `?utm_source=test`. Expected: still one card, and
+   the saved URL has no `utm_source`.
 3. Save a different page in **DIY Projects**, then use the search box and category chips in the
    popup. Expected: the list follows the search and filter. Give two pages a tag (step 5), then
    pick it in the **Tag** select, or click a tag on a card. Expected: only pages with that tag
@@ -306,6 +308,25 @@ manifest changed):
    Expected: red "!" badge, nothing saved.
 4. Change the shortcut in the browser's shortcut page. Expected: the new key works and the settings
    page shows it after reloading it.
+
+### Back up the pocket
+
+Open the extension's settings page, section "Backup". **Export pocket (JSON)** downloads
+`pocket-backup-<date>.json` with your pages, custom categories and settings (no login, no server
+address). **Import pocket** reads such a file, shows a preview (pages, new categories, duplicates)
+and only writes after you press "Import". Pages are matched by URL, the newer version wins, nothing
+is deleted, and imported pages are uploaded at the next sync. The file contains the text of your
+saved pages: keep it private. Format and rules: `docs/decisions/0014-pocket-json-backup.md`.
+
+**Smoke test for the backup** (Chrome and Firefox; build and reload first):
+
+1. Save two pages, then press "Export pocket (JSON)". Expected: a file is downloaded; it contains no
+   token or server address.
+2. Delete one page in the popup, choose the file under "Import pocket". Expected: preview "2 pages",
+   1 duplicate; press "Import". Expected: the deleted page is back, the other one unchanged.
+3. Choose a random text file. Expected: a red error, nothing changes.
+4. While connected with automatic sync: import into an empty pocket. Expected: the pages show as
+   unsynced and are uploaded shortly after.
 
 ### Extension development
 

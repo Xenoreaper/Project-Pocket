@@ -84,6 +84,12 @@ describe("normalizeUrl", () => {
     expect(normalizeUrl("https://example.com")).toBe("https://example.com/");
   });
 
+  it("removes tracking parameters but keeps content parameters", () => {
+    expect(normalizeUrl("https://example.com/r?id=42&utm_source=nl&fbclid=abc#top")).toBe(
+      "https://example.com/r?id=42",
+    );
+  });
+
   it("rejects values that are not URLs", () => {
     expect(() => normalizeUrl("not a url")).toThrow(StorageError);
   });
@@ -135,6 +141,38 @@ describe("savePage", () => {
     const result = await savePage(makeInput({ title: "   " }));
 
     expect(result.page.title).toBe("https://example.com/recipe");
+  });
+
+  it("merges a save that differs only by tracking parameters, keeping tags and note", async () => {
+    // A record saved before tracking removal existed: its stored URL still has utm_*.
+    const first = await savePage(makeInput({ url: "https://example.com/recipe?id=1" }));
+    await updatePage(first.page.id, { tags: ["soup"], note: "Keep me" });
+    const key = `${PAGE_KEY_PREFIX}${first.page.id}`;
+    const old = (await fakeBrowser.storage.local.get(key))[key] as Record<string, unknown>;
+    await fakeBrowser.storage.local.set({
+      [key]: { ...old, url: "https://example.com/recipe?id=1&utm_source=nl" },
+    });
+
+    const second = await savePage(
+      makeInput({ url: "https://example.com/recipe?fbclid=zz&id=1#top" }),
+    );
+
+    expect(second.created).toBe(false);
+    expect(second.page.id).toBe(first.page.id);
+    expect(second.page.url).toBe("https://example.com/recipe?id=1"); // cleaned URL is stored
+    expect(second.page.tags).toEqual(["soup"]);
+    expect(second.page.note).toBe("Keep me");
+    expect(await getPages()).toHaveLength(1);
+  });
+
+  it("keeps pages whose content parameters differ as separate records", async () => {
+    await savePage(makeInput({ url: "https://example.com/list?page=1&utm_source=a" }));
+    const second = await savePage(
+      makeInput({ url: "https://example.com/list?page=2&utm_source=a" }),
+    );
+
+    expect(second.created).toBe(true);
+    expect(await getPages()).toHaveLength(2);
   });
 
   it("updates an existing page with the same normalised URL instead of duplicating it", async () => {

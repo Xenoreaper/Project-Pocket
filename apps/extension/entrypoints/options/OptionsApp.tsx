@@ -18,6 +18,7 @@ import type { AuthConfig } from "@project-pocket/shared/api";
 import { browser } from "wxt/browser";
 import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
 import { getCategories } from "../../lib/storage";
+import { applyImport, exportPocket, previewImport, type ImportPlan } from "../../lib/backup";
 import {
   DEFAULT_QUICK_SAVE_CATEGORY,
   getQuickSaveCategory,
@@ -403,8 +404,108 @@ export default function OptionsApp() {
         </p>
       </section>
 
+      <BackupSection />
       <StorageHealth />
     </main>
+  );
+}
+
+/**
+ * "Backup" section: export the pocket as a JSON file, or import one.
+ *
+ * Import is two steps: choosing a file only shows a preview (nothing is
+ * written); the "Import" button applies it. All logic lives in `lib/backup.ts`.
+ */
+function BackupSection() {
+  const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  /** Export button: build the file and let the browser download it. */
+  async function handleExport(): Promise<void> {
+    setMessage(null);
+    setProblem(null);
+    try {
+      const backup = await exportPocket();
+      setMessage(`Exported ${backup.pages.length} pages.`);
+    } catch (exportError) {
+      setProblem(errorMessage(exportError));
+    }
+  }
+
+  /** File input: read the chosen file and show the preview. Writes nothing. */
+  async function handleFile(file: File | undefined): Promise<void> {
+    setMessage(null);
+    setProblem(null);
+    setPlan(null);
+    if (!file) return;
+    try {
+      setPlan(await previewImport(await file.text()));
+    } catch (importError) {
+      setProblem(errorMessage(importError));
+    }
+  }
+
+  /** Import button: write the previewed changes. */
+  async function handleImport(): Promise<void> {
+    if (!plan) return;
+    try {
+      await applyImport(plan);
+      setMessage(
+        `Imported ${plan.summary.newPages} new and ${plan.summary.updatedPages} updated pages.`,
+      );
+      setPlan(null);
+    } catch (importError) {
+      setProblem(errorMessage(importError));
+    }
+  }
+
+  return (
+    <section aria-labelledby="backup-title">
+      <h2 id="backup-title">Backup</h2>
+      {problem !== null && (
+        <p className="error" role="alert">
+          {problem}
+        </p>
+      )}
+      {message !== null && <p className="success">{message}</p>}
+      <button type="button" onClick={() => void handleExport()}>
+        Export pocket (JSON)
+      </button>
+      <p className="form-hint">
+        Saves your pages, custom categories and settings to a file. Your login is not included, and
+        settings are not restored on import.
+      </p>
+      <label htmlFor="import-file">Import pocket</label>
+      <input
+        id="import-file"
+        type="file"
+        accept="application/json,.json"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          // Reset the input so choosing the same file again fires `change` again.
+          event.target.value = "";
+          void handleFile(file);
+        }}
+      />
+      {plan && (
+        <>
+          <p role="status">
+            {plan.summary.pagesInFile} pages, {plan.summary.newCategories} new categories,{" "}
+            {plan.summary.duplicates} duplicates ({plan.summary.updatedPages} will be updated
+            because the file is newer
+            {plan.summary.skipped > 0 ? `, ${plan.summary.skipped} invalid records skipped` : ""}).
+          </p>
+          <button type="button" onClick={() => void handleImport()}>
+            Import
+          </button>
+        </>
+      )}
+      <p className="form-hint">
+        Importing only adds and updates pages; nothing is deleted. Imported pages are uploaded on
+        the next sync.
+      </p>
+    </section>
   );
 }
 
