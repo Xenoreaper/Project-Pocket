@@ -8,6 +8,7 @@
 import type { AuthConfig } from "@project-pocket/shared/api";
 import { useEffect, useState, type FormEvent } from "react";
 import { startKeycloakLogin } from "./oidc";
+import SignUpView from "./SignUpView";
 import { fetchAuthConfig, loginWithPassword } from "./pocketApi";
 import type { PocketSession } from "./session";
 
@@ -27,6 +28,8 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which form is shown. The sign-up form is a separate component (SignUpView).
+  const [mode, setMode] = useState<"login" | "signup">("login");
 
   // Ask the server once which login options it offers. If this fails the
   // password form still works; only the Keycloak button stays hidden.
@@ -75,6 +78,11 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
     }
   }
 
+  // Only offered when the server allows it (not in LDAP mode, not when closed).
+  if (mode === "signup" && config?.registrationEnabled) {
+    return <SignUpView onLoggedIn={onLoggedIn} onCancel={() => setMode("login")} />;
+  }
+
   return (
     <section className="card login" aria-labelledby="login-title">
       <h2 id="login-title">Log in</h2>
@@ -116,6 +124,14 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
           Log in
         </button>
       </form>
+      {config?.registrationEnabled && (
+        <p className="muted">
+          No account yet?{" "}
+          <button type="button" className="btn-secondary" onClick={() => setMode("signup")}>
+            Create account
+          </button>
+        </p>
+      )}
       {config?.oidc && (
         <>
           <p className="muted">or</p>
