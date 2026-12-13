@@ -105,6 +105,20 @@ export async function loginWithPassword(credentials: Credentials): Promise<Login
   return body;
 }
 
+/**
+ * `POST /api/auth/register`: create a local account. The answer (the new user)
+ * is not needed: the caller logs in right afterwards.
+ *
+ * @throws ApiError 403 (registration closed), 409 (name taken), 422 (invalid input)
+ */
+export async function registerAccount(credentials: Credentials): Promise<void> {
+  await request(API_ROUTES.register, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials),
+  });
+}
+
 /** `POST /api/auth/logout`: invalidate a Pocket token. Best effort, never throws. */
 export async function logoutOnServer(token: string): Promise<void> {
   try {

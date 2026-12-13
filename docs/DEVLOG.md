@@ -10,6 +10,7 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Sign-up page (#27):** built and tested; the look in a real browser is unchecked.
 - **Web delete (#62):** built and tested (Vitest); "Delete" in the web detail view with an in-page
   confirmation. Waiting for a real-browser check.
 - **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
@@ -44,6 +45,20 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: Sign-up page in the web app (#27)
+
+- Why: local accounts could only be created with `curl`.
+- What: `SignUpView.tsx` (username, password, repeat) opens from a "Create account" button on the
+  login form, shown only when `GET /api/auth/config` has `registrationEnabled` (the backend flag
+  already existed, so no backend or contract change). Client checks mirror `RegisterRequest`;
+  errors use `aria-invalid`, `aria-describedby`, `role="alert"` and move the focus to the first
+  invalid field. Server errors (409, 403, 422) are shown. After a successful registration the app
+  logs in with the same credentials (simpler than a "now log in" step). New `registerAccount` in
+  `pocketApi.ts`; one E2E test registers through the form.
+- Verified: Vitest (`SignUpView.test.tsx`: hidden when closed, validation, mismatch, 409, success);
+  see the pull request for `make verify` and `make e2e`. Not verified: look in a real browser and
+  at phone width.
+- Next: review and manual check.
 ### 2026-12-13: Delete a saved page in the web app (#62)
 
 - Why: #19 added `DELETE /api/items/{id}`, but the web app had no Delete button.
