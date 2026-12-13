@@ -40,7 +40,8 @@ function downloadText(filename: string, text: string): void {
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Revoke later: Firefox starts the download asynchronously.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** The "Storage" section of the settings page. */
@@ -92,8 +93,8 @@ export default function StorageHealth() {
       <h2 id="storage-title">Storage</h2>
       <p>
         {report.exact ? "" : "About "}
-        <strong>{formatBytes(report.usedBytes)}</strong> of {formatBytes(report.quotaBytes)} used (
-        {percent}%) by {report.pageCount} saved page(s).
+        <strong>{formatBytes(report.usedBytes)}</strong> of {formatBytes(report.quotaBytes)} used by
+        pocket records ({percent}%), {report.pageCount} saved page(s).
       </p>
       {percent >= 90 && (
         <p className="warning" role="note">
