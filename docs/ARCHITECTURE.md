@@ -103,6 +103,7 @@ does not read pages until the user asks it to save one.
 | `lib/capture.ts`                         | Self-contained page collector, metadata/JSON-LD/text extraction, limits     |
 | `lib/storage.ts`                         | Versioned CRUD, URL normalisation, duplicate upsert, categories, validation |
 | `lib/save-flow.ts`                       | Capture → save → badge workflow, testable through dependency injection      |
+| `lib/quick-save.ts`                      | `quick-save` keyboard command → active tab + chosen category → save flow    |
 | `entrypoints/popup/App.tsx`              | Load pages, search/filter, mutations, custom category form                  |
 | `entrypoints/popup/PageCard.tsx`         | One page card: open, recategorise, edit tags/note, delete                   |
 | `entrypoints/popup/ConnectionStatus.tsx` | "Local only" or "Connected as …", link to the settings page                 |
@@ -116,7 +117,8 @@ does not read pages until the user asks it to save one.
 | --------------------------- | -------------------------------------------------------------------------------------- |
 | `storage`                   | save and read the local pocket                                                         |
 | `contextMenus`              | build "Save to Pocket ▸ category"                                                      |
-| `activeTab`                 | temporary access to the page the user chose to save                                    |
+| `activeTab`                 | temporary access to the page the user chose to save (menu click or the shortcut)       |
+| `commands` (manifest key)   | the `quick-save` shortcut (suggested Alt+Shift+S); no install warning                  |
 | `scripting`                 | inject the capture function after the context-menu click                               |
 | `identity`                  | open Keycloak's login window and catch its redirect (M2)                               |
 | `optional_host_permissions` | ask, when connecting, for access to exactly the server's (and Keycloak's) address (M2) |
