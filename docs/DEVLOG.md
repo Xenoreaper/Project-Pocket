@@ -62,22 +62,25 @@ coding agent, following `AGENTS.md`.
 
 ### 2026-12-13: Shopping list from several recipes (#14, M5)
 
-- New `backend/app/exporters/shopping_list.py` (pure): parses a leading amount (integers,
-  decimals with comma or dot, fractions, unicode fractions, mixed numbers) and a unit from an
-  explicit list, adds up lines with the same name and unit (g/kg and ml/l combined, nothing else
-  converted), keeps everything it does not understand as its own line and remembers which recipes
-  each line came from. Sorted alphabetically (accent-insensitive). Rules and limits: ADR 0011.
-- New `POST /api/shopping-list` (`backend/app/api/shopping_list.py`): own items only; unknown or
-  foreign IDs and items without a recipe are skipped and reported, not a 404; `?format=markdown`
-  downloads a `- [ ]` checklist. No database change.
-- Web: checkbox on recipe cards, "Shopping list (n)" button, panel with the merged list, "Download
-  as Markdown" and "Copy". Code in the new `ShoppingList.tsx` / `shopping-list.css`; `ItemList.tsx`
-  got five added lines (hook, checkbox, bar). Shared types, guard and route helper in
-  `packages/shared/src/api.ts`; contract regenerated (`make contract-update`).
-- Verified: `make verify` green (pytest with coverage, Ruff, Prettier, ESLint, tsc, Vitest with
-  coverage, builds). **Not verified:** a real browser, the clipboard on the real server (needs
-  HTTPS), phone width.
-- Next: manual check by the humans; CSV variant of the list if wanted.
+- New workspace package `apps/e2e` (`@playwright/test` 1.66.0, approved by the humans) with 9
+  tests, run in Chromium and Firefox (18 runs): login errors, login, session after reload, logout;
+  list with badges; search, category and tag filters with reset; detail view with recipe; editing a
+  recipe (Confirmed badge, survives a reload); Mealie JSON and CSV downloads with the recipe name.
+- Pages are uploaded through the real `POST /api/items` (the extension cannot be driven by
+  Playwright), the real background worker extracts them, every test uses its own random user.
+- `make e2e` (`docker/e2e/run.sh`): throwaway Compose project `pocket-e2e` (ports 18100/13100),
+  Playwright from the official image `mcr.microsoft.com/playwright:v1.66.0-noble` (Compose service
+  `e2e`, same version as the package), full cleanup with a `trap`. New CI job `e2e` that uploads the
+  HTML report when it fails. Decision and alternatives: ADR 0010.
+- Found while building it: Chromium and Firefox in the Playwright container refuse to connect to
+  the one-word host name `web` (Node and curl resolve it). The `web` service therefore has the extra
+  network alias `web.pocket.test`; the tests use it.
+- Not done: extension E2E (needs a headed Chromium with the built extension; context menu cannot
+  be clicked anyway), mobile viewport tests.
+- Verified: `make e2e` 18 passed in about 12 s of test time (33 s in total, warm cache) and left no
+  containers or volumes behind. `make verify` green (277 backend tests, TS coverage limits, both extension builds, lint, format). The CI job itself has not run
+  yet (unverified until the pull request is open).
+- Next: humans check the CI job on the pull request; extension smoke test if wanted.
 
 ### 2026-12-13: End-to-end tests with Playwright (#15, M6)
 

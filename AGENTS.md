@@ -81,7 +81,7 @@ Write code for a reader who knows basic programming but **not** this framework.
 | Extraction | schema.org JSON-LD parsing, `recipe-scrapers`, HTML parser; later yt-dlp/Whisper, GitHub API |
 | LLM | behind a provider interface (swappable: Gemini / Anthropic / OpenAI / Ollama); fallback only |
 | Export | CSV, Mealie REST API, later PDF / shopping lists |
-| Tests | pytest (backend), Vitest (TS), later Playwright (E2E) |
+| Tests | pytest (backend), Vitest (TS), Playwright (E2E, `make e2e`) |
 | Lint/format | Ruff (Python), ESLint + Prettier (TS) |
 | Ops | Docker Compose: local stack, optional test Keycloak, server overrides behind a reverse proxy |
 | Agent tooling | Claude Code harness (`docs/HARNESS.md`): format and check hooks, reviewer subagent, `/task` `/review` `/devlog` commands; Graphify skill; GitHub Issues via `gh` |
@@ -92,6 +92,7 @@ Write code for a reader who knows basic programming but **not** this framework.
 apps/
   extension/        # WXT browser extension (Chrome + Firefox)
   web/              # React + Vite PWA (the "Pocket" web app)
+  e2e/              # Playwright end-to-end tests of the web app (run with `make e2e`)
 backend/            # FastAPI app, extraction, LLM providers, exporters
 packages/
   shared/           # shared TypeScript types/helpers
@@ -109,6 +110,7 @@ docker/tools/       # Docker-only dev toolchain (Node, pnpm, uv, Python)
 docker/keycloak/    # local test realm (demo user; never for a server)
 docker/ldap/        # local test LDAP users for GLAuth (never for a server)
 docker/integration/ # runner for `make integration-test`
+docker/e2e/         # runner for `make e2e` (Playwright tests live in apps/e2e)
 backend/tests_integration/  # tests against a running stack (not part of `make verify`)
 docker/server/      # server realm, nginx template, .env template
 .env.example
@@ -269,6 +271,7 @@ make coverage                     # Vitest with coverage per TS package
 make backend-coverage             # pytest with coverage and untested lines
 make contract-update              # after an intended API change: refresh the contract
 make integration-test             # throwaway stack: real Keycloak and LDAP logins (~2 min)
+make e2e                          # throwaway stack + Playwright in Chromium and Firefox (~1 min)
 make harness-test                 # tests of the agent hooks in .claude/hooks
 
 # ── Run the stack ─────────────────────────────────────────────────────────────

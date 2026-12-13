@@ -18,6 +18,8 @@ export default tseslint.config(
       "**/.output/**",
       "**/.wxt/**",
       "**/coverage/**",
+      "**/playwright-report/**",
+      "**/test-results/**",
       "backend/**",
       // Git worktrees of parallel agents (AGENTS.md §7a) are full copies of
       // the repository; they are linted in their own worktree, not here.

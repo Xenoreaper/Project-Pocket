@@ -99,7 +99,8 @@ cannot require reviews there.
 
 **Parallel work:** each agent works on its own issue, branch and Git worktree
 (`git worktree add ../pocket-<issue> -b <branch> main`). Unit tests and builds are independent; a
-running stack and `make integration-test` use fixed ports and run one at a time.
+running stack, `make integration-test` and `make e2e` use fixed project names and ports; run one
+stack at a time per machine.
 
 ## GitHub Issues: plan and tracking
 
