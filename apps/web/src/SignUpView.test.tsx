@@ -1,5 +1,5 @@
 /**
- * Tests of the sign-up flow through the whole app: the link appears only when
+ * Tests of the sign-up flow through the whole app: the button appears only when
  * the server allows registration, client-side checks, server errors, and the
  * automatic login after success. `fetch` is replaced by a fake (test-helpers.ts).
  */
@@ -99,6 +99,22 @@ describe("sign-up", () => {
 
     expect(await screen.findByText("This username is taken.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Create account" })).toBeTruthy();
+  });
+
+  /** The account exists but the automatic login failed: back to the login form. */
+  it("goes back to the login form when only the automatic login fails", async () => {
+    installFetch({
+      ...routes(true),
+      "POST /api/auth/register": () => json({ id: "u1", displayName: "ada" }, 201),
+      "POST /api/auth/login": () => json({ detail: "boom" }, 500),
+    });
+    render(<App />);
+    await openSignUp();
+
+    fill("ada", "longenough", "longenough");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
   });
 
   /** Registration, then the normal login call, then the list. */

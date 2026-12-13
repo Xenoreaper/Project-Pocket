@@ -80,6 +80,13 @@ export default function SignUpView({ onLoggedIn, onCancel }: SignUpViewProps) {
     setBusy(true);
     try {
       await registerAccount({ username, password });
+    } catch (caught) {
+      // 409 "This username is taken.", 403 "Registration is closed ...", ...
+      setServerError(caught instanceof Error ? caught.message : "Sign-up failed.");
+      setBusy(false);
+      return;
+    }
+    try {
       const response = await loginWithPassword({ username, password });
       onLoggedIn({
         kind: "pocket",
@@ -87,10 +94,10 @@ export default function SignUpView({ onLoggedIn, onCancel }: SignUpViewProps) {
         expiresAt: response.expiresAt,
         displayName: response.user.displayName,
       });
-    } catch (caught) {
-      // 409 "This username is taken.", 403 "Registration is closed ...", ...
-      setServerError(caught instanceof Error ? caught.message : "Sign-up failed.");
-      setBusy(false);
+    } catch {
+      // The account exists now: retrying the sign-up would only give 409, so
+      // send the user to the login form instead.
+      onCancel();
     }
   }
 
