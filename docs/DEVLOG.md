@@ -18,6 +18,8 @@ coding agent, following `AGENTS.md`.
   list, detail view with recipe, search, filters and sorting; editing of recipes, tags and note
   (#10); recipe export (Mealie JSON, CSV, "Send to Mealie") for recipes with status `ok` or `done`;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
+- **E2E:** `make e2e` runs the web app in Chromium and Firefox against a throwaway stack (#15,
+  ADR 0010); a CI job runs it too.
 - **Next:** review and merge the export pull request (`Export-and-Mealie`, already merged with `hse/main`); whole-item
   CSV and shopping lists (#14); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
@@ -28,6 +30,28 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: End-to-end tests with Playwright (#15, M6)
+
+- New workspace package `apps/e2e` (`@playwright/test` 1.66.0, approved by the humans) with 9
+  tests, run in Chromium and Firefox (18 runs): login errors, login, session after reload, logout;
+  list with badges; search, category and tag filters with reset; detail view with recipe; editing a
+  recipe (Confirmed badge, survives a reload); Mealie JSON and CSV downloads with the recipe name.
+- Pages are uploaded through the real `POST /api/items` (the extension cannot be driven by
+  Playwright), the real background worker extracts them, every test uses its own random user.
+- `make e2e` (`docker/e2e/run.sh`): throwaway Compose project `pocket-e2e` (ports 18100/13100),
+  Playwright from the official image `mcr.microsoft.com/playwright:v1.66.0-noble` (Compose service
+  `e2e`, same version as the package), full cleanup with a `trap`. New CI job `e2e` that uploads the
+  HTML report when it fails. Decision and alternatives: ADR 0010.
+- Found while building it: Chromium and Firefox in the Playwright container refuse to connect to
+  the one-word host name `web` (Node and curl resolve it). The `web` service therefore has the extra
+  network alias `web.pocket.test`; the tests use it.
+- Not done: extension E2E (needs a headed Chromium with the built extension; context menu cannot
+  be clicked anyway), mobile viewport tests.
+- Verified: `make e2e` 18 passed in about 12 s of test time (33 s in total, warm cache) and left no
+  containers or volumes behind. `make verify` green (277 backend tests, TS coverage limits, both extension builds, lint, format). The CI job itself has not run
+  yet (unverified until the pull request is open).
+- Next: humans check the CI job on the pull request; extension smoke test if wanted.
 
 ### 2026-12-08: Mealie and CSV export of a recipe (M5)
 

@@ -1,9 +1,10 @@
 # Continuous integration: every push and pull request.
 #
-# Three independent jobs keep failures easy to read:
+# Four independent jobs keep failures easy to read:
 #   typescript  — lint, format, type check, tests with coverage limits, builds
 #   backend     — Ruff, Alembic migration smoke test, pytest with coverage limit
 #   integration — the real stack with Keycloak and LDAP (make integration-test)
+#   e2e         — the web app in real browsers against the real stack (make e2e)
 #
 # The same checks run locally (make verify, make integration-test) and inside
 # the agent loop (.claude/hooks, see docs/HARNESS.md), so CI is the last of
@@ -123,3 +124,30 @@ jobs:
       # from the repository; no secrets are needed.
       - name: Integration tests
         run: sh docker/integration/run.sh
+
+  e2e:
+    name: End-to-end (Playwright, Chromium and Firefox)
+    runs-on: ubuntu-latest
+    # Builds two images and pulls the Playwright image (about 2 GB), so it gets a generous limit.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # `make e2e` installs the dependencies in the tools container, starts the
+      # stack in a throwaway Compose project, runs the Playwright tests from the
+      # official Playwright image against it, and removes everything again.
+      # No secrets are needed: local accounts only, no LLM provider.
+      - name: End-to-end tests
+        run: make e2e
+
+      # Only on failure: the HTML report has screenshots and traces of the
+      # failed tests. Open it locally with `npx playwright show-report`.
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          retention-days: 7

@@ -577,6 +577,7 @@ volume deletes all data: `docker compose down -v`.
 | Backend                      | pytest                                  | `make backend-test`                         |
 | API contract                 | pytest + Vitest                         | part of `make test` and `make backend-test` |
 | Real logins (Keycloak, LDAP) | pytest against a throwaway Docker stack | `make integration-test`                     |
+| Web app in real browsers     | Playwright (Chromium + Firefox)         | `make e2e`                                  |
 | Coverage                     | Vitest (v8) + pytest-cov                | `make coverage`, `make backend-coverage`    |
 
 **Unit tests** never use the network: Keycloak tokens are signed with a test key, LDAP runs on
@@ -591,8 +592,20 @@ adapt the TypeScript types until `make test` passes.
 logs in with a real Keycloak and then with a real LDAP server, uploads a page and lists it, and
 removes everything afterwards. It takes about two minutes and is not part of `make verify`.
 
+**End-to-end test (Playwright):** `make e2e` starts the backend and web app under the project name
+`pocket-e2e` (local accounts, no LLM provider, background worker on), runs the tests in
+`apps/e2e/tests` in Chromium and Firefox from the official Playwright Docker image, and removes
+everything afterwards (ADR 0010). The first run pulls the image (about 2 GB). It covers login and
+logout, the list with its extraction badges, search and filters, the detail view, editing a
+recipe, and the Mealie JSON and CSV downloads. Pages are uploaded with `POST /api/items`, like the
+extension does; the browser extension itself is not tested end to end. Each test registers its own
+random user. After a failure, open `apps/e2e/playwright-report/index.html` (screenshots and
+traces); CI uploads the same folder as an artifact. When you upgrade `@playwright/test`, change the
+image tag of the `e2e` service in `docker-compose.yml` to the same version. `make e2e` is not part
+of `make verify`; run it when you change the web app, the API or the Docker files.
+
 CI (`.github/workflows/ci.yml`) runs lint, format check, type check, tests and both extension
-builds plus the web build on every push/PR.
+builds plus the web build on every push/PR, plus the backend, integration and end-to-end jobs.
 
 ## Troubleshooting
 

@@ -8,7 +8,7 @@
 COMPOSE ?= docker compose
 TOOLS = $(COMPOSE) run --rm -T tools
 
-.PHONY: help install lint lint-fix format format-check typecheck test build build-firefox build-all backend-lint backend-test verify up down logs dev-web backend-dev coverage backend-coverage contract-update integration-test harness-test
+.PHONY: help install lint lint-fix format format-check typecheck test build build-firefox build-all backend-lint backend-test verify up down logs dev-web backend-dev coverage backend-coverage contract-update integration-test e2e harness-test
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -58,6 +58,9 @@ backend-coverage: ## pytest with coverage; fails below 90 % (same limit as CI)
 
 contract-update: ## Rewrite the API contract snapshot after an intended API change
 	$(TOOLS) sh -c "cd backend && uv run python -m app.contract && chown --reference=pyproject.toml ../packages/shared/src/api-contract.json"
+
+e2e: install ## Start a throwaway stack and run the Playwright end-to-end tests (Chromium + Firefox)
+	sh docker/e2e/run.sh
 
 harness-test: ## Test the Claude Code hooks in .claude/hooks (needs Docker)
 	sh .claude/hooks/test-hooks.sh
