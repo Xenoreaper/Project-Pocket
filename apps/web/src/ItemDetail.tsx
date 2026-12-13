@@ -286,7 +286,8 @@ export default function ItemDetail({
             Edit
           </button>
         )}{" "}
-        {!confirmingDelete && (
+        {/* Hidden while editing: deleting would drop the unsaved form without asking. */}
+        {!confirmingDelete && !editing && (
           <button
             ref={deleteButtonRef}
             type="button"
@@ -300,8 +301,8 @@ export default function ItemDetail({
           <div role="alertdialog" aria-label="Delete this page?">
             <p className="error">
               This removes the page and its recipe from your pocket on the server. The browser
-              extension keeps its own copy: if it still has the page and you change it there, it
-              may upload the page again. Delete it in the extension too if you want it gone.
+              extension keeps its own copy: if it still has the page and you change it there, it may
+              upload the page again. Delete it in the extension too if you want it gone.
             </p>
             {deleteError && (
               <p className="error" role="alert">

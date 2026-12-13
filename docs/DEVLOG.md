@@ -48,7 +48,8 @@ coding agent, following `AGENTS.md`.
   (ADR 0012), focus moves to "Keep it" and back to "Delete" on cancel. Success and 404 (already
   gone) go back to the list, which reloads; 401 uses the expiry handling; other errors show
   `role="alert"`.
-- Verified: `src/ItemDelete.test.tsx` (6 tests: ask, cancel, success, 404, error, 401).
+- Verified: `src/ItemDelete.test.tsx` (6 tests: ask, cancel, success, 404, error, 401);
+  `make verify` green. Delete is hidden while the edit form is open (reviewer finding).
   Not verified: real browser.
 
 ### 2026-12-13: Shopping list groups the same ingredient across units (#57)
@@ -68,6 +69,7 @@ coding agent, following `AGENTS.md`.
   the real browser and phone look of the grouping (the humans tick the same three recipes again
   and compare with the earlier list).
 - Next: manual check, then #16 and #17.
+
 ### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
 
 - Why: ADR 0006 left deletions out; a deleted page stayed on the server.
