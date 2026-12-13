@@ -1,6 +1,6 @@
 /**
  * Tests of editing in the detail view (issue #10): the form, saving recipe, tags and
- * note, validation errors, creating a recipe by hand, the "Confirmed" badge and the
+ * note, validation errors, creating a recipe by hand, the "done" state and the
  * confirmation before an edited recipe is extracted again. They run through `App`
  * with a fake `fetch`, like `ItemDetail.test.tsx`.
  */
@@ -147,7 +147,7 @@ describe("editing in the detail view", () => {
     expect(mock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
-  it("saves the recipe, tags and note and then shows a green 'Confirmed' badge", async () => {
+  it("saves the recipe, tags and note and then shows the edited recipe", async () => {
     const saved = makeRecipe({ name: "My Pasta", source: "manual" });
     const mock = await openDetails(
       [
@@ -168,8 +168,8 @@ describe("editing in the detail view", () => {
     type("Note", "Better");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Confirmed")).toHaveClass("status-green");
-    expect(screen.getByText("Edited by you")).toBeInTheDocument();
+    // The edited recipe shows (the badge itself lives in the list).
+    expect(await screen.findByRole("heading", { name: "My Pasta", level: 3 })).toBeInTheDocument();
     // The new tags and note show at once, and the form is closed.
     expect(screen.getByText("Better")).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
@@ -204,7 +204,9 @@ describe("editing in the detail view", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Confirmed")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Extract again from the page" }),
+    ).toBeInTheDocument();
     expect(mock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
   });
 
@@ -280,7 +282,6 @@ describe("editing in the detail view", () => {
     type(/^Steps/, "Cook.");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Confirmed")).toHaveClass("status-green");
     expect(await screen.findByRole("heading", { name: "Pasta", level: 3 })).toBeInTheDocument();
     expect(bodyOf(mock, "PUT")).toMatchObject({ name: "Pasta", ingredients: ["pasta"] });
   });
@@ -317,11 +318,13 @@ describe("editing in the detail view", () => {
 describe("a confirmed (done) recipe", () => {
   const done = { status: "done", recipe: makeRecipe({ source: "manual" }), error: null };
 
-  it("shows the green 'Confirmed' badge with its source label", async () => {
+  it("shows the recipe and offers re-extraction, but no badge (it lives in the list)", async () => {
     await openDetails([done]);
-    expect(await screen.findByText("Confirmed")).toHaveClass("status-green");
-    expect(screen.getByText("Edited by you")).toBeInTheDocument();
-    expect(screen.queryByText("Complete")).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Extract again from the page" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Confirmed")).not.toBeInTheDocument();
+    expect(screen.queryByText("Edited by you")).not.toBeInTheDocument();
   });
 
   it("asks before extracting again, and 'Keep my edit' sends nothing", async () => {
@@ -354,14 +357,14 @@ describe("a confirmed (done) recipe", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Extract again from the page" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, discard my edit" }));
 
-    expect(await screen.findByText("Extracting…")).toHaveClass("status-blue");
+    expect(await screen.findByText(/being extracted in the background/)).toBeInTheDocument();
     const post = mock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(String(post?.[0])).toBe("/api/items/item-1/extract?discard_edit=true");
   });
 
   it("does not offer 'Extract again' for a recipe the server extracted", async () => {
     await openDetails([{ status: "ok", recipe: makeRecipe(), error: null }]);
-    await screen.findByText("Complete");
+    await screen.findByRole("heading", { name: "Spaghetti al Pomodoro" });
     expect(
       screen.queryByRole("button", { name: "Extract again from the page" }),
     ).not.toBeInTheDocument();
@@ -406,6 +409,8 @@ describe("a save that fails halfway", () => {
     );
     // The form stays open for a retry, and the page behind it already shows the new state.
     expect(screen.getByLabelText("Recipe name")).toBeInTheDocument();
-    expect(await screen.findByText("Confirmed")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Extract again from the page" }),
+    ).toBeInTheDocument();
   });
 });

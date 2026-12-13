@@ -47,6 +47,9 @@ function serverItem(upload: Record<string, unknown>, id = "server-1") {
     updatedAt: upload.updatedAt,
     syncedAt: "2026-11-27T10:00:01Z",
     extractionStatus: "ok",
+    recipeSource: "script",
+    recipeProblems: [],
+    extractionError: null,
   };
 }
 

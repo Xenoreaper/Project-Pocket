@@ -34,8 +34,9 @@ test.describe("item list", () => {
 
     await expect(itemCard(page, "Tomato Soup page")).toBeVisible();
     await expect(itemCard(page, "Page without recipe")).toBeVisible();
-    // A page with a recipe has no badge but offers the exports; a failed one the opposite.
-    await expect(itemCard(page, "Tomato Soup page").locator(".status-badge")).toHaveCount(0);
+    // Since #50 every card carries its badge: a complete recipe from the page's own data,
+    // with exports; a failed page "No recipe", without exports.
+    await expect(itemCard(page, "Tomato Soup page").getByText("From page data")).toBeVisible();
     await expect(
       itemCard(page, "Tomato Soup page").getByRole("button", { name: "CSV" }),
     ).toBeVisible();
@@ -141,11 +142,11 @@ test.describe("detail view and editing", () => {
     await expect(recipe.getByText(TOMATO_SOUP.ingredient)).toBeVisible();
     await expect(recipe.getByText(TOMATO_SOUP.step)).toBeVisible();
     await expect(recipe.getByText("4 servings")).toBeVisible();
-    // The badge says where the recipe comes from: the page's own data, not an AI.
-    await expect(page.getByText("From page data")).toBeVisible();
 
+    // Back in the list, the card's badge says where the recipe comes from: the page's own
+    // data, not an AI (since #50 the badge is shown in the list only).
     await page.getByRole("button", { name: "Back to the list" }).click();
-    await expect(itemCard(page, "Tomato Soup page")).toBeVisible();
+    await expect(itemCard(page, "Tomato Soup page").getByText("From page data")).toBeVisible();
   });
 
   test("an edited recipe is saved, confirmed and survives a reload", async ({ page, request }) => {
@@ -169,26 +170,25 @@ test.describe("detail view and editing", () => {
     await form.getByLabel("Tags (separated by commas)").fill("soup, edited");
     await form.getByRole("button", { name: "Save" }).click();
 
-    // The form closes; the recipe reloads with the new content and the "Confirmed" badge (ADR 0009).
+    // The form closes and the recipe reloads with the new content.
     await expect(form).toHaveCount(0);
     const recipe = page.getByRole("region", { name: "Recipe" });
     await expect(recipe.getByRole("heading", { name: "Better Tomato Soup" })).toBeVisible();
     await expect(recipe.getByText("1 pinch of love")).toBeVisible();
-    await expect(page.getByText("Confirmed")).toBeVisible();
-    await expect(page.getByText("Edited by you")).toBeVisible();
     await expect(page.getByRole("listitem").filter({ hasText: /^edited$/ })).toBeVisible();
 
-    // It is stored on the server, not only shown: back in the list, a reload still has it.
+    // It is stored on the server, not only shown: after a reload the list card carries the
+    // "Confirmed" badge (status "done", ADR 0009). Since #50 the badge lives in the list only.
     await page.reload();
-    await itemCard(page, "Tomato Soup page")
-      .getByRole("button", { name: /Details/ })
-      .click();
+    const card = itemCard(page, "Tomato Soup page");
+    await expect(card.getByText("Confirmed")).toBeVisible();
+    await expect(card.getByText("Edited by you")).toBeVisible();
+    await card.getByRole("button", { name: /Details/ }).click();
     await expect(
       page
         .getByRole("region", { name: "Recipe" })
         .getByRole("heading", { name: "Better Tomato Soup" }),
     ).toBeVisible();
-    await expect(page.getByText("Confirmed")).toBeVisible();
   });
 });
 
