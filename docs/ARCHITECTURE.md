@@ -105,6 +105,8 @@ does not read pages until the user asks it to save one.
 | `lib/save-flow.ts`                       | Capture → save → badge workflow, testable through dependency injection      |
 | `lib/quick-save.ts`                      | `quick-save` keyboard command → active tab + chosen category → save flow    |
 | `entrypoints/popup/App.tsx`              | Load pages, search/filter, mutations, custom category form                  |
+| `entrypoints/sidepanel/main.tsx`         | Side panel (Chrome) / sidebar (Firefox): the popup `App` in wide layout (ADR 0015) |
+| `lib/side-panel.ts`                      | `openSidePanel()`: `sidebarAction.open()` or `sidePanel.open()`, feature-detected |
 | `entrypoints/popup/PageCard.tsx`         | One page card: open, recategorise, edit tags/note, delete                   |
 | `entrypoints/popup/ConnectionStatus.tsx` | "Local only" or "Connected as …", link to the settings page                 |
 | `entrypoints/options/OptionsApp.tsx`     | Settings page: server address, login (password or Keycloak), logout         |

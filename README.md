@@ -309,6 +309,22 @@ manifest changed):
 4. Change the shortcut in the browser's shortcut page. Expected: the new key works and the settings
    page shows it after reloading it.
 
+### Side panel / sidebar
+
+The popup has an "Open in side panel" button. It opens the same pocket in a persistent panel next
+to the page (Chrome: side panel, needs Chrome 114+ and the new `sidePanel` permission; Firefox:
+sidebar). Firefox also lists it under View > Sidebars; Chrome under the side panel menu.
+
+**Smoke test for the side panel** (Chrome and Firefox; build and reload the extension first, because
+the manifest changed):
+
+1. Open the popup, click "Open in side panel". Expected: the popup closes and the pocket opens in a
+   panel beside the page, with the full list, search and filters.
+2. Click into the page. Expected: the panel stays open.
+3. Save a page with the context menu. Expected: it appears in the open panel without reloading.
+4. Edit a tag in the panel. Expected: the popup shows the change when reopened.
+5. The panel has no "Open in side panel" button. Close it with its X button.
+
 ### Back up the pocket
 
 Open the extension's settings page, section "Backup". **Export pocket (JSON)** downloads

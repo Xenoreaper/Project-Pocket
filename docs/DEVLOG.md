@@ -10,6 +10,9 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Side panel (#25):** built and tested (`make verify`, `make build-all`; both manifests checked:
+  Chrome `side_panel` + permission `sidePanel`, Firefox `sidebar_action`); real-browser smoke test
+  (README, "Smoke test for the side panel") open.
 - **Storage usage and repair (#26):** built and tested (`make verify`, `make build-all`); real-browser
   smoke test (README, "Smoke test for storage usage and repair") open.
 
@@ -53,6 +56,17 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Side panel / sidebar (#25)
+
+- Why: a popup closes on a click in the page; a panel stays.
+- Done: WXT `sidepanel` entrypoint rendering the popup `App` with `layout="sidepanel"`;
+  `lib/side-panel.ts` opens it (Firefox `sidebarAction.open()`, Chrome `sidePanel.open`) from a
+  popup button; ADR 0015. New Chrome manifest permission: `sidePanel`.
+- Verified: Vitest for the helper (both variants), the popup button and the panel entry;
+  `make verify`; `make build-all` and both manifests read. Not verified: real browsers (cannot run
+  them); the Chrome `open` call after an awaited `windows.getCurrent()` may lose the user gesture.
+- Next: humans run the smoke test.
 
 ### 2026-12-13: Pocket storage usage and repair of invalid records (#26)
 

@@ -186,6 +186,12 @@ New feature ideas are added here as ready-to-paste GitHub issue drafts before th
 Copy the title, description and acceptance criteria into GitHub Projects; do not implement directly
 from the backlog without agreeing on scope.
 
+### Side panel (#25)
+
+Built 2026-12-13 (branch `feat/25-side-panel`, ADR 0015): shared popup UI in a Chrome side panel /
+Firefox sidebar, opened by a popup button. Open: manual smoke test (README, "Smoke test for the
+side panel").
+
 ### Storage usage and repair (#26)
 
 Built 2026-12-13 (branch `feat/26-storage-usage`): "Storage" section on the extension settings page
