@@ -12,9 +12,11 @@
  * parent, so coming back from the detail view shows the same result again.
  */
 import type { ItemFacets, SyncedItem } from "@project-pocket/shared/api";
-import { useEffect, useState } from "react";
-import ExportActions, { canExportItem } from "./ExportActions";
-import ExtractionBadge, { showsBadge } from "./ExtractionBadge";
+import { useEffect, useRef, useState } from "react";
+import { showsBadge } from "./badgeHelpers";
+import ExportActions from "./ExportActions";
+import { canExportItem } from "./exportHelpers";
+import ExtractionBadge from "./ExtractionBadge";
 import { formatDate, safeHref, siteOf } from "./itemFormat";
 import ItemFilters from "./ItemFilters";
 import { AuthExpiredError, fetchFacets, fetchItems, hasFilters, type ItemQuery } from "./pocketApi";
@@ -37,6 +39,11 @@ interface ItemListProps {
   onFiltersChange: (filters: ItemQuery) => void;
   /** Called when the user pages forward or back. */
   onOffsetChange: (offset: number) => void;
+  /**
+   * The item whose detail view was just closed: its Details button gets the keyboard
+   * focus once the cards are on screen (so "Back" does not drop focus to the page top).
+   */
+  focusItemId?: string | null;
   /** Called when the user opens one item. */
   onOpen: (item: SyncedItem) => void;
 }
@@ -55,9 +62,16 @@ export default function ItemList({
   filters,
   onFiltersChange,
   onOffsetChange,
+  focusItemId = null,
   onOpen,
 }: ItemListProps) {
   const [state, setState] = useState<ListState>({ status: "loading" });
+  // The (visually hidden) heading of the results. After paging, focus moves here: the
+  // old page's buttons are gone, and without this focus would fall back to the page top.
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const focusResultsAfterLoad = useRef(false);
+  // True once the Details button of `focusItemId` has been focused (only once per mount).
+  const returnedFocus = useRef(false);
   // Incrementing this re-runs the effect: the Retry button.
   const [attempt, setAttempt] = useState(0);
   // The categories and tags for the filter selects. Optional: if loading them
@@ -115,8 +129,17 @@ export default function ItemList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offset, filters, attempt]);
 
+  // After a page change has loaded, move focus to the results heading.
+  useEffect(() => {
+    if (state.status === "ok" && focusResultsAfterLoad.current) {
+      focusResultsAfterLoad.current = false;
+      resultsHeading.current?.focus();
+    }
+  }, [state]);
+
   /** Show the loading text at once, then load another page (the effect reacts to `offset`). */
   function goTo(nextOffset: number) {
+    focusResultsAfterLoad.current = true;
     setState({ status: "loading" });
     onOffsetChange(nextOffset);
   }
@@ -145,11 +168,16 @@ export default function ItemList({
   /** The part below the filter bar: loading text, error, empty message or the cards. */
   function renderResults() {
     if (state.status === "loading") {
-      return <p className="muted">Loading your pages…</p>;
+      // role="status" is a polite live region: screen readers announce the text.
+      return (
+        <p className="muted" role="status">
+          Loading your pages…
+        </p>
+      );
     }
     if (state.status === "error") {
       return (
-        <section className="card">
+        <section className="card" aria-label="Error">
           <p className="error" role="alert">
             {state.message}
           </p>
@@ -162,10 +190,14 @@ export default function ItemList({
 
     const { items, total } = state;
     if (total === 0) {
+      // Both empty states say what to do next. Not an alert: nothing went wrong.
       return hasFilters(filters) ? (
-        <p className="muted">No pages match these filters.</p>
+        <p className="muted" role="status">
+          No pages match these filters. Change the search or the filters, or press &quot;Reset
+          filters&quot; to see all your pages again.
+        </p>
       ) : (
-        <p className="muted">
+        <p className="muted" role="status">
           No synced pages yet. Save a page with the browser extension and press &quot;Sync
           now&quot;.
         </p>
@@ -180,6 +212,12 @@ export default function ItemList({
     const to = offset + items.length;
     return (
       <>
+        {/* The page has an h1 and the cards below are h3: this h2 keeps the heading order
+            gapless. It is hidden visually (the filter bar already makes the purpose clear)
+            but read by screen readers, and it receives focus after paging. */}
+        <h2 className="visually-hidden" tabIndex={-1} ref={resultsHeading}>
+          Your saved pages
+        </h2>
         <ShoppingListBar selection={shopping} getToken={getToken} onExpired={onExpired} />
         <ul className="items">
           {items.map((item) => {
@@ -218,6 +256,16 @@ export default function ItemList({
                   type="button"
                   className="btn-secondary open-item"
                   aria-label={`Details: ${item.title}`}
+                  // Ref callback: React calls it with the DOM node once the button exists, so
+                  // the focus call needs no extra effect or lookup. It returns focus to the
+                  // card the user came back from; `returnedFocus` makes it happen only once
+                  // (the callback is a new function on every render).
+                  ref={(button) => {
+                    if (button && item.id === focusItemId && !returnedFocus.current) {
+                      returnedFocus.current = true;
+                      button.focus();
+                    }
+                  }}
                   onClick={() => onOpen(item)}
                 >
                   Details
