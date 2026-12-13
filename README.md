@@ -298,6 +298,25 @@ manifest changed):
 4. Change the shortcut in the browser's shortcut page. Expected: the new key works and the settings
    page shows it after reloading it.
 
+### Back up the pocket
+
+Open the extension's settings page, section "Backup". **Export pocket (JSON)** downloads
+`pocket-backup-<date>.json` with your pages, custom categories and settings (no login, no server
+address). **Import pocket** reads such a file, shows a preview (pages, new categories, duplicates)
+and only writes after you press "Import". Pages are matched by URL, the newer version wins, nothing
+is deleted, and imported pages are uploaded at the next sync. The file contains the text of your
+saved pages: keep it private. Format and rules: `docs/decisions/0014-pocket-json-backup.md`.
+
+**Smoke test for the backup** (Chrome and Firefox; build and reload first):
+
+1. Save two pages, then press "Export pocket (JSON)". Expected: a file is downloaded; it contains no
+   token or server address.
+2. Delete one page in the popup, choose the file under "Import pocket". Expected: preview "2 pages",
+   1 duplicate; press "Import". Expected: the deleted page is back, the other one unchanged.
+3. Choose a random text file. Expected: a red error, nothing changes.
+4. While connected with automatic sync: import into an empty pocket. Expected: the pages show as
+   unsynced and are uploaded shortly after.
+
 ### Extension development
 
 WXT's `dev` mode wants to launch a browser, which is not possible from inside a container. The

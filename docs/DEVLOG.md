@@ -10,6 +10,9 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **JSON backup (#23):** built and tested; export/import on the settings page (ADR 0014). The
+  browser smoke test (README, "Smoke test for the backup") is open.
+
 - **Sign-up page (#27):** built and tested; the look in a real browser is unchecked.
 - **Web delete (#62):** built and tested (Vitest); "Delete" in the web detail view with an in-page
   confirmation. Waiting for a real-browser check.
@@ -48,6 +51,16 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: JSON backup of the local pocket (#23)
+
+- Why: the pocket exists only in the browser profile; a file backup protects it without a server.
+- What: `apps/extension/lib/backup.ts` (build/export, parse and validate, plan = preview, apply) and
+  a "Backup" section on the settings page. Merge by normalised URL, newest `updatedAt` wins, nothing
+  deleted, imported pages unsynced. No tokens or server address in the file. ADR 0014, README.
+- Verified: Vitest in `lib/backup.test.ts` and `OptionsApp.test.tsx` (export content, validation,
+  merge rules, preview, error path); `make verify` and `make build-all` (see the pull request).
+  Not verified: real download and file picker in Chrome and Firefox (README smoke test).
+- Next: manual smoke test; conflicts expected with #22 (`storage.ts`) and #26 (options page).
 ### 2026-12-13: Tracking parameters are stripped from saved URLs (#22)
 
 - Why: duplicate detection removed only the fragment, so `?utm_source=...`, `fbclid`, YouTube `si=`

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
 import { CONNECTION_KEY, getConnection } from "../../lib/connection";
-import { addCategory, deleteCategory } from "../../lib/storage";
+import { addCategory, deleteCategory, getPages } from "../../lib/storage";
 import { getQuickSaveCategory, setQuickSaveCategory } from "../../lib/quick-save";
 import OptionsApp from "./OptionsApp";
 
@@ -309,5 +309,75 @@ describe("quick-save settings", () => {
     render(<OptionsApp />);
 
     await waitFor(() => expect(screen.getByLabelText("Quick-save category")).toHaveValue("diy"));
+  });
+});
+
+describe("backup section", () => {
+  /** A file whose `text()` works even in jsdom versions that lack it. */
+  function jsonFile(content: string): File {
+    const file = new File([content], "backup.json", { type: "application/json" });
+    file.text = async () => content;
+    return file;
+  }
+
+  const backupText = JSON.stringify({
+    format: "project-pocket-backup",
+    version: 1,
+    exportedAt: "2026-12-13T10:00:00.000Z",
+    pages: [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        url: "https://example.com/soup",
+        title: "Soup",
+        category: "recipes",
+        tags: [],
+        note: "",
+        savedAt: "2026-10-01T10:00:00.000Z",
+        updatedAt: "2026-10-01T10:00:00.000Z",
+        snapshot: {
+          jsonLd: [],
+          text: "t",
+          capturedAt: "2026-10-01T10:00:00.000Z",
+          truncated: false,
+        },
+        sync: { status: "local" },
+      },
+    ],
+    categories: [],
+    settings: { autoSync: true, quickSaveCategory: "other" },
+  });
+
+  it("shows a preview first and writes only after the Import button", async () => {
+    render(<OptionsApp />);
+    const input = await screen.findByLabelText("Import pocket");
+    fireEvent.change(input, { target: { files: [jsonFile(backupText)] } });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("1 pages, 0 new categories");
+    expect(await getPages()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.getByText(/Imported 1 new/)).toBeInTheDocument());
+    expect(await getPages()).toHaveLength(1);
+  });
+
+  it("shows a clear error for an invalid file and changes nothing", async () => {
+    render(<OptionsApp />);
+    const input = await screen.findByLabelText("Import pocket");
+    fireEvent.change(input, { target: { files: [jsonFile("not json")] } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("not valid JSON");
+    expect(await getPages()).toEqual([]);
+  });
+
+  it("starts a download when Export is pressed", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:fake");
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<OptionsApp />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export pocket (JSON)" }));
+
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(screen.getByText("Exported 0 pages.")).toBeInTheDocument();
   });
 });
