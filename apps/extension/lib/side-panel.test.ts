@@ -40,6 +40,12 @@ describe("openSidePanel", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("passes on the error when the browser refuses (e.g. no user gesture)", async () => {
+    fake.sidebarAction = { open: vi.fn().mockRejectedValue(new Error("needs a user gesture")) };
+
+    await expect(openSidePanel()).rejects.toThrow("needs a user gesture");
+  });
+
   it("returns false in a browser with neither API", async () => {
     expect(await openSidePanel()).toBe(false);
   });

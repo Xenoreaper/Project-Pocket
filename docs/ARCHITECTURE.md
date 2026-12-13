@@ -96,22 +96,22 @@ does not read pages until the user asks it to save one.
 
 ### Extension modules
 
-| File                                     | Responsibility                                                              |
-| ---------------------------------------- | --------------------------------------------------------------------------- |
-| `entrypoints/background.ts`              | Register menu/storage listeners, rebuild menu, dispatch menu clicks         |
-| `lib/context-menu.ts`                    | Menu IDs, category parsing, parent/child menu construction                  |
-| `lib/capture.ts`                         | Self-contained page collector, metadata/JSON-LD/text extraction, limits     |
-| `lib/storage.ts`                         | Versioned CRUD, URL normalisation, duplicate upsert, categories, validation |
-| `lib/save-flow.ts`                       | Capture → save → badge workflow, testable through dependency injection      |
-| `lib/quick-save.ts`                      | `quick-save` keyboard command → active tab + chosen category → save flow    |
-| `entrypoints/popup/App.tsx`              | Load pages, search/filter, mutations, custom category form                  |
+| File                                     | Responsibility                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| `entrypoints/background.ts`              | Register menu/storage listeners, rebuild menu, dispatch menu clicks                |
+| `lib/context-menu.ts`                    | Menu IDs, category parsing, parent/child menu construction                         |
+| `lib/capture.ts`                         | Self-contained page collector, metadata/JSON-LD/text extraction, limits            |
+| `lib/storage.ts`                         | Versioned CRUD, URL normalisation, duplicate upsert, categories, validation        |
+| `lib/save-flow.ts`                       | Capture → save → badge workflow, testable through dependency injection             |
+| `lib/quick-save.ts`                      | `quick-save` keyboard command → active tab + chosen category → save flow           |
+| `entrypoints/popup/App.tsx`              | Load pages, search/filter, mutations, custom category form                         |
 | `entrypoints/sidepanel/main.tsx`         | Side panel (Chrome) / sidebar (Firefox): the popup `App` in wide layout (ADR 0015) |
-| `lib/side-panel.ts`                      | `openSidePanel()`: `sidebarAction.open()` or `sidePanel.open()`, feature-detected |
-| `entrypoints/popup/PageCard.tsx`         | One page card: open, recategorise, edit tags/note, delete                   |
-| `entrypoints/popup/ConnectionStatus.tsx` | "Local only" or "Connected as …", link to the settings page                 |
-| `entrypoints/options/OptionsApp.tsx`     | Settings page: server address, login (password or Keycloak), logout         |
-| `lib/connection.ts`                      | Stored server connection, password login, token renewal, logout             |
-| `lib/keycloak.ts`                        | Keycloak login with PKCE via `identity.launchWebAuthFlow`, token refresh    |
+| `lib/side-panel.ts`                      | `openSidePanel()`: `sidebarAction.open()` or `sidePanel.open()`, feature-detected  |
+| `entrypoints/popup/PageCard.tsx`         | One page card: open, recategorise, edit tags/note, delete                          |
+| `entrypoints/popup/ConnectionStatus.tsx` | "Local only" or "Connected as …", link to the settings page                        |
+| `entrypoints/options/OptionsApp.tsx`     | Settings page: server address, login (password or Keycloak), logout                |
+| `lib/connection.ts`                      | Stored server connection, password login, token renewal, logout                    |
+| `lib/keycloak.ts`                        | Keycloak login with PKCE via `identity.launchWebAuthFlow`, token refresh           |
 
 ### Permissions
 

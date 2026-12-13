@@ -32,8 +32,10 @@ interface SidePanelApis {
 export async function openSidePanel(): Promise<boolean> {
   const apis = browser as unknown as SidePanelApis;
 
-  // Firefox first: `open()` must be called synchronously in the click handler,
-  // so nothing may be awaited before it.
+  // Firefox first: its `open()` is strict about the user gesture, so nothing
+  // is awaited before it. Chrome below awaits `getCurrent()` first; that is a
+  // quick local call and the click's activation lasts a few seconds, but it is
+  // the main risk of this feature and must be confirmed in the smoke test.
   if (apis.sidebarAction) {
     await apis.sidebarAction.open();
     return true;

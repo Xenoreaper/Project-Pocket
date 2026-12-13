@@ -32,6 +32,9 @@ export default defineConfig({
     // Automatic sync adds:
     // - alarms: a repeating timer (every 15 minutes) that retries pending
     //   pages; available in Chrome and Firefox MV3, no extra install warning.
+    // Side panel: for Chrome, WXT adds the permission "sidePanel" itself (and
+    // the `side_panel` key) because `entrypoints/sidepanel` exists; Firefox
+    // gets `sidebar_action` and needs no permission. See ADR 0015.
     permissions: ["storage", "contextMenus", "activeTab", "scripting", "identity", "alarms"],
 
     // Quick save: a keyboard shortcut that saves the current tab into the

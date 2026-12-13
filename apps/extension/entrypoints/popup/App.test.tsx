@@ -668,6 +668,11 @@ describe("popup tag filter and sorting", () => {
 });
 
 describe("open in side panel", () => {
+  // Cleanup in afterEach so a failing assertion cannot leak the fake.
+  afterEach(() => {
+    delete (fakeBrowser as unknown as Record<string, unknown>).sidebarAction;
+  });
+
   it("shows the button in the popup and opens the panel on click", async () => {
     const open = vi.fn().mockResolvedValue(undefined);
     const fake = fakeBrowser as unknown as Record<string, unknown>;
@@ -677,7 +682,6 @@ describe("open in side panel", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Open in side panel" }));
     await waitFor(() => expect(open).toHaveBeenCalled());
-    delete fake.sidebarAction;
   });
 
   it("explains when the browser has no side panel", async () => {
