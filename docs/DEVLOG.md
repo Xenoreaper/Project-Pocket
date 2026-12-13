@@ -73,6 +73,7 @@ coding agent, following `AGENTS.md`.
   the real browser and phone look of the grouping (the humans tick the same three recipes again
   and compare with the earlier list).
 - Next: manual check, then #16 and #17.
+
 ### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
 
 - Why: ADR 0006 left deletions out; a deleted page stayed on the server.
