@@ -29,7 +29,7 @@ import {
   serverIdOf,
   updatePage,
 } from "../../lib/storage";
-import { openSidePanel } from "../../lib/side-panel";
+import { getCurrentWindowId, openSidePanel } from "../../lib/side-panel";
 import CategoryManager from "./CategoryManager";
 import ConnectionStatus from "./ConnectionStatus";
 import PageCard from "./PageCard";
@@ -73,6 +73,13 @@ export default function App({ layout = "popup" }: { layout?: "popup" | "sidepane
   const [busyPageId, setBusyPageId] = useState<string | null>(null);
   // `null` when no server is connected; sync badges are only shown when one is.
   const [connection, setConnection] = useState<ServerConnection | null>(null);
+  // Id of this window, fetched on mount so the click handler can open the side
+  // panel without awaiting anything (the browser needs the user gesture intact).
+  const [windowId, setWindowId] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    void getCurrentWindowId().then(setWindowId, () => undefined);
+  }, []);
 
   /**
    * Reload pages, categories and the server connection together.
@@ -259,7 +266,7 @@ export default function App({ layout = "popup" }: { layout?: "popup" | "sidepane
    */
   async function handleOpenSidePanel(): Promise<void> {
     try {
-      if (await openSidePanel()) {
+      if (await openSidePanel(windowId)) {
         window.close();
       } else {
         setError("This browser has no side panel.");
@@ -287,6 +294,7 @@ export default function App({ layout = "popup" }: { layout?: "popup" | "sidepane
         <button
           type="button"
           className="side-panel-button"
+          disabled={windowId === undefined}
           onClick={() => void handleOpenSidePanel()}
         >
           Open in side panel

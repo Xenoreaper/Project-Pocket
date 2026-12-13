@@ -65,7 +65,9 @@ coding agent, following `AGENTS.md`.
   popup button; ADR 0015. New Chrome manifest permission: `sidePanel`.
 - Verified: Vitest for the helper (both variants), the popup button and the panel entry;
   `make verify`; `make build-all` and both manifests read. Not verified: real browsers (cannot run
-  them); the Chrome `open` call after an awaited `windows.getCurrent()` may lose the user gesture.
+  them). The popup fetches its window id on mount, so `open()` is called synchronously in the click
+  (no await before it; the button is disabled until the id is known); that the browsers accept it
+  still needs the real-browser check.
 - Next: humans run the smoke test.
 
 ### 2026-12-13: Pocket storage usage and repair of invalid records (#26)

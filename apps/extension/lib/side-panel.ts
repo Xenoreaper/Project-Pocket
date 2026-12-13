@@ -24,32 +24,39 @@ interface SidePanelApis {
 }
 
 /**
- * Open the side panel / sidebar of the current window.
+ * Open the side panel / sidebar of a window.
  *
- * @returns `true` if a panel was opened, `false` if this browser has neither API.
+ * Nothing is awaited before the browser's `open()` call, so it runs inside the
+ * click's user gesture (both browsers require one). That is why the caller
+ * passes the window id in: it fetches it earlier with `getCurrentWindowId`.
+ *
+ * @param windowId id of the window to open the panel in (Chrome only needs it).
+ * @returns `true` if a panel was opened, `false` if this browser has no such API
+ *   or Chrome has no window id yet.
  * @throws whatever the browser throws, e.g. when called outside a user gesture.
  */
-export async function openSidePanel(): Promise<boolean> {
+export async function openSidePanel(windowId: number | undefined): Promise<boolean> {
   const apis = browser as unknown as SidePanelApis;
 
-  // Firefox first: its `open()` is strict about the user gesture, so nothing
-  // is awaited before it. Chrome below awaits `getCurrent()` first; that is a
-  // quick local call and the click's activation lasts a few seconds, but it is
-  // the main risk of this feature and must be confirmed in the smoke test.
   if (apis.sidebarAction) {
     await apis.sidebarAction.open();
     return true;
   }
 
-  if (apis.sidePanel) {
-    // Chrome needs to know which window gets the panel.
-    const current = await browser.windows.getCurrent();
-    if (current.id === undefined) {
-      return false;
-    }
-    await apis.sidePanel.open({ windowId: current.id });
+  if (apis.sidePanel && windowId !== undefined) {
+    await apis.sidePanel.open({ windowId });
     return true;
   }
 
   return false;
+}
+
+/**
+ * Id of the current window, to be fetched ahead of the click (e.g. on mount).
+ *
+ * @returns the id, or `undefined` if the browser does not report one.
+ */
+export async function getCurrentWindowId(): Promise<number | undefined> {
+  const current = await browser.windows.getCurrent();
+  return current.id;
 }

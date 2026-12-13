@@ -18,7 +18,8 @@ makes browsing and sorting easier. The browsers use different APIs.
   limit). No UI code is copied.
 - `lib/side-panel.ts` (`openSidePanel`) opens it from the popup button "Open in side panel":
   Firefox `sidebarAction.open()`, Chrome `sidePanel.open({ windowId })`. It checks at run time
-  which API exists. Both need a user gesture, so it is called from the click handler.
+  which API exists. Both need a user gesture, so nothing is awaited before `open()`: the popup
+  fetches its window id on mount and the button stays disabled until it is known.
 
 ## Consequences
 

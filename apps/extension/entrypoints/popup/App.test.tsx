@@ -671,26 +671,61 @@ describe("open in side panel", () => {
   // Cleanup in afterEach so a failing assertion cannot leak the fake.
   afterEach(() => {
     delete (fakeBrowser as unknown as Record<string, unknown>).sidebarAction;
+    delete (fakeBrowser as unknown as Record<string, unknown>).sidePanel;
   });
 
-  it("shows the button in the popup and opens the panel on click", async () => {
+  /** Make `windows.getCurrent()` report window 7. */
+  function knowWindow(): void {
+    vi.spyOn(fakeBrowser.windows, "getCurrent").mockResolvedValue({ id: 7 } as never);
+  }
+
+  it("opens the Firefox sidebar directly in the click handler", async () => {
+    knowWindow();
     const open = vi.fn().mockResolvedValue(undefined);
-    const fake = fakeBrowser as unknown as Record<string, unknown>;
-    fake.sidebarAction = { open };
+    (fakeBrowser as unknown as Record<string, unknown>).sidebarAction = { open };
     vi.spyOn(window, "close").mockImplementation(() => undefined);
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open in side panel" }));
-    await waitFor(() => expect(open).toHaveBeenCalled());
+    const button = await screen.findByRole("button", { name: "Open in side panel" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    // No await between click and assertion: the call happened synchronously.
+    expect(open).toHaveBeenCalled();
+  });
+
+  it("opens the Chrome side panel synchronously with the known window id", async () => {
+    knowWindow();
+    const open = vi.fn().mockResolvedValue(undefined);
+    (fakeBrowser as unknown as Record<string, unknown>).sidePanel = { open };
+    vi.spyOn(window, "close").mockImplementation(() => undefined);
+    render(<App />);
+
+    const button = await screen.findByRole("button", { name: "Open in side panel" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledWith({ windowId: 7 });
+  });
+
+  it("keeps the button disabled until the window id is known", async () => {
+    vi.spyOn(fakeBrowser.windows, "getCurrent").mockReturnValue(
+      new Promise(() => undefined) as never,
+    );
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Open in side panel" })).toBeDisabled();
   });
 
   it("explains when the browser has no side panel", async () => {
+    knowWindow();
     // The fake browser ships a stub `sidePanel`; remove it to mimic an old browser.
     delete (fakeBrowser as unknown as Record<string, unknown>).sidePanel;
     render(<App />);
 
     // Wait until loading is done, or the initial load would clear the error.
     await waitFor(() => expect(screen.queryByText("Loading your pocket…")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open in side panel" })).toBeEnabled(),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Open in side panel" }));
     expect(await screen.findByText("This browser has no side panel.")).toBeInTheDocument();
   });
