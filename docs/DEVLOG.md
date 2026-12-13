@@ -10,6 +10,8 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **JSON backup (#23):** built and tested; export/import on the settings page (ADR 0014). The
+  browser smoke test (README, "Smoke test for the backup") is open.
 - **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
   (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
   extension now deletes the server copy at the next sync (ADR 0012).
@@ -38,6 +40,17 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: JSON backup of the local pocket (#23)
+
+- Why: the pocket exists only in the browser profile; a file backup protects it without a server.
+- What: `apps/extension/lib/backup.ts` (build/export, parse and validate, plan = preview, apply) and
+  a "Backup" section on the settings page. Merge by normalised URL, newest `updatedAt` wins, nothing
+  deleted, imported pages unsynced. No tokens or server address in the file. ADR 0014, README.
+- Verified: Vitest in `lib/backup.test.ts` and `OptionsApp.test.tsx` (export content, validation,
+  merge rules, preview, error path); `make verify` and `make build-all` (see the pull request).
+  Not verified: real download and file picker in Chrome and Firefox (README smoke test).
+- Next: manual smoke test; conflicts expected with #22 (`storage.ts`) and #26 (options page).
+
 ### 2026-12-13: Shopping list groups the same ingredient across units (#57)
 
 - Why: the first real test of #14 left "1 tsp salt", "1 Prise Salz" and "1 TL Salz" (and "0.75 cup
@@ -55,6 +68,7 @@ coding agent, following `AGENTS.md`.
   the real browser and phone look of the grouping (the humans tick the same three recipes again
   and compare with the earlier list).
 - Next: manual check, then #16 and #17.
+
 ### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
 
 - Why: ADR 0006 left deletions out; a deleted page stayed on the server.
