@@ -4,6 +4,7 @@
  * Responsibilities:
  * 1. Build the right-click menu with one submenu entry per category.
  * 2. On a menu click, capture the active tab and save it locally.
+ *    The keyboard shortcut (`lib/quick-save.ts`) takes the same path.
  * 3. Show the result on the toolbar badge.
  * 4. Sync automatically after a save or edit and every 15 minutes (`lib/auto-sync.ts`).
  * 5. Run a sync when the popup asks for one (`lib/sync.ts`). It runs here, not
@@ -17,6 +18,7 @@
 import { browser } from "wxt/browser";
 import { ensureAutoSyncAlarm, handleAlarm, handleStorageChange } from "../lib/auto-sync";
 import { categoryIdFromMenuItem, installCategoryMenu } from "../lib/context-menu";
+import { handleCommand } from "../lib/quick-save";
 import { savePageFromMenu, showSaveBadge } from "../lib/save-flow";
 import { CATEGORY_KEY_PREFIX, getCategories } from "../lib/storage";
 import { isSyncRequest, runSync } from "../lib/sync";
@@ -94,6 +96,12 @@ export default defineBackground(() => {
       return;
     }
     void handleMenuClick(info.menuItemId, tab?.id);
+  });
+
+  // Keyboard shortcut ("quick-save" command in the manifest). `tab` is the tab
+  // active when the shortcut was pressed; handleCommand ignores other commands.
+  browser.commands.onCommand.addListener((command, tab) => {
+    void handleCommand(command, tab);
   });
 
   // Message passing: the popup sends { type: "pocket:sync" }. Returning `true`

@@ -34,6 +34,29 @@ export default defineConfig({
     //   pages; available in Chrome and Firefox MV3, no extra install warning.
     permissions: ["storage", "contextMenus", "activeTab", "scripting", "identity", "alarms"],
 
+    // Quick save: a keyboard shortcut that saves the current tab into the
+    // "Quick-save category" (options page). The same `commands` key works in
+    // Chrome and Firefox. Pressing a command shortcut counts as a user gesture
+    // that grants `activeTab` for that tab, so the capture can run without
+    // extra host permissions:
+    // - Chrome: developer.chrome.com/docs/extensions/develop/concepts/activeTab
+    //   lists "Executing a keyboard shortcut from the commands API".
+    // - Firefox (63+): developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/activeTab_permission
+    //   lists "activating a keyboard shortcut defined by the extension with
+    //   the commands API".
+    // Alt+Shift+S: Chrome requires Ctrl or Alt (Ctrl+Alt is forbidden). We
+    // know of no Chrome or Firefox built-in shortcut on this combination, but
+    // that was not checked on every OS and keyboard layout. It is only a
+    // suggestion: users change it at chrome://extensions/shortcuts or in
+    // Firefox under "Manage Extension Shortcuts" (about:addons gear menu), and
+    // the browser leaves the key unassigned if it is already taken.
+    commands: {
+      "quick-save": {
+        suggested_key: { default: "Alt+Shift+S" },
+        description: "Save the current page to Pocket (Quick-save category)",
+      },
+    },
+
     // Access to the Pocket server (and Keycloak) is optional: the browser asks
     // the user when they connect, and only for that one address. The patterns
     // below are the upper limit of what may be requested, not what is granted.

@@ -13,9 +13,17 @@
  * only holds form state and shows results.
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { CategoryDefinition, CategoryId } from "@project-pocket/shared";
 import type { AuthConfig } from "@project-pocket/shared/api";
 import { browser } from "wxt/browser";
 import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
+import { getCategories } from "../../lib/storage";
+import {
+  DEFAULT_QUICK_SAVE_CATEGORY,
+  getQuickSaveCategory,
+  getQuickSaveShortcut,
+  setQuickSaveCategory,
+} from "../../lib/quick-save";
 import { extensionOrigin } from "../../lib/keycloak";
 import {
   CONNECTION_KEY,
@@ -77,6 +85,12 @@ export default function OptionsApp() {
   // The "Sync automatically" setting; shown as on until the stored value is read.
   const [autoSync, setAutoSyncState] = useState(true);
 
+  // Quick save: the chosen category, the selectable categories and the current
+  // shortcut (`undefined` while loading or unknown, "" when unassigned).
+  const [quickCategory, setQuickCategory] = useState<CategoryId>(DEFAULT_QUICK_SAVE_CATEGORY);
+  const [categories, setCategories] = useState<CategoryDefinition[]>([]);
+  const [shortcut, setShortcut] = useState<string | undefined>(undefined);
+
   /** Read the stored connection again. */
   const loadConnection = useCallback(async (): Promise<void> => {
     try {
@@ -105,6 +119,25 @@ export default function OptionsApp() {
   useEffect(() => {
     void getAutoSync().then(setAutoSyncState, () => undefined);
   }, []);
+
+  // Load the quick-save settings once.
+  useEffect(() => {
+    void getQuickSaveCategory().then(setQuickCategory, () => undefined);
+    void getCategories().then(setCategories, () => undefined);
+    void getQuickSaveShortcut().then(setShortcut, () => undefined);
+  }, []);
+
+  /** Store the chosen quick-save category; the background worker reads it on each keypress. */
+  async function handleQuickCategoryChange(category: CategoryId): Promise<void> {
+    const previous = quickCategory;
+    setQuickCategory(category);
+    try {
+      await setQuickSaveCategory(category);
+    } catch (saveError) {
+      setQuickCategory(previous);
+      setError(errorMessage(saveError));
+    }
+  }
 
   /** Store the checkbox value; the background worker reads it before each automatic sync. */
   async function handleAutoSyncChange(enabled: boolean): Promise<void> {
@@ -330,6 +363,28 @@ export default function OptionsApp() {
           </form>
         </section>
       )}
+
+      <section aria-labelledby="quick-save-title">
+        <h2 id="quick-save-title">Quick save</h2>
+        <p>Shortcut: {shortcut ? <kbd>{shortcut}</kbd> : <strong>not set</strong>}</p>
+        <label htmlFor="quick-save-category">Quick-save category</label>
+        <select
+          id="quick-save-category"
+          value={quickCategory}
+          onChange={(event) => void handleQuickCategoryChange(event.target.value as CategoryId)}
+        >
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.label}
+            </option>
+          ))}
+        </select>
+        <p className="form-hint">
+          The shortcut saves the current tab into this category, like the right-click menu. Change
+          the shortcut in Chrome at <code>chrome://extensions/shortcuts</code>, in Firefox via the
+          gear menu on <code>about:addons</code> &rarr; &quot;Manage Extension Shortcuts&quot;.
+        </p>
+      </section>
 
       <section aria-labelledby="auto-sync-title">
         <h2 id="auto-sync-title">Sync</h2>

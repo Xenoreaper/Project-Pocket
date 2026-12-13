@@ -23,6 +23,8 @@ coding agent, following `AGENTS.md`.
   `extractionError`). The list layout still needs a real-browser and phone-width check.
 - **Contrast and buttons (#51):** done in code (tokens, button variants, exports also in the detail
   view); the visual check in both browsers and at phone width is open.
+- **Quick save (#24):** shortcut Alt+Shift+S and "Quick-save category" built; real-browser smoke test
+  (README) open.
 - **Next:** check the updated badges and the new look in a browser, shopping list
   (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
@@ -50,6 +52,26 @@ coding agent, following `AGENTS.md`.
   the real browser and phone look of the grouping (the humans tick the same three recipes again
   and compare with the earlier list).
 - Next: manual check, then #16 and #17.
+### 2026-12-13: Quick-save keyboard shortcut (#24)
+
+- Why: saving needed a right-click and a category choice every time.
+- Manifest change: `commands.quick-save` with suggested key Alt+Shift+S (both browsers). A command
+  shortcut grants `activeTab` for the tab (Chrome docs "activeTab"; MDN "activeTab permission",
+  Firefox 63+), so no new permission is needed. Chrome needs Ctrl or Alt, Ctrl+Alt is forbidden; we
+  know of no built-in Chrome/Firefox use of Alt+Shift+S (not checked on every OS and layout).
+- `lib/quick-save.ts`: `handleCommand` (ignores other commands, takes the tab from the event or looks
+  up the active tab, error badge without a tab) calls the existing `savePageFromMenu`, so capture,
+  storage, badge and auto sync are unchanged. Forbidden pages fail in capture and show "!" as in the
+  menu. Setting "Quick-save category" (`pocket:v1:settings:quickSaveCategory`), default "Other": a
+  fixed default is predictable; "most recently used" would need a write on every save.
+- Settings page: category dropdown, current shortcut from `commands.getAll()` and the hint where to
+  change it. The issue said "in the popup"; the settings page was chosen as the place for settings.
+- `background.ts`: one `commands.onCommand` listener (small change; conflicts expected with #19 only
+  in the import and listener lines).
+- Verified: Vitest (new tests in `quick-save.test.ts` and `OptionsApp.test.tsx`), `make verify`,
+  `make build-all`; both built manifests contain the command. **Not verified:** the real shortcut in
+  Chrome and Firefox (smoke test in the README).
+- Next: humans run the smoke test.
 
 ### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
 

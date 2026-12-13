@@ -264,6 +264,24 @@ every 15 minutes pending pages are retried (`alarms` permission). Switch it off 
    `chrome.alarms.get("pocket:auto-sync")`.
 5. Log out. Expected: saving still works and nothing is uploaded.
 
+**Quick save (keyboard shortcut).** Press **Alt+Shift+S** on any page to save it without opening the
+right-click menu. It goes into the "Quick-save category" (settings page, default "Other") and gives
+the same badge as the menu (check mark, update arrow, or "!"). The settings page shows the current
+shortcut. Change it in Chrome at `chrome://extensions/shortcuts`, in Firefox via the gear menu on
+`about:addons` then "Manage Extension Shortcuts".
+
+**Smoke test for quick save** (Chrome and Firefox; build and reload the extension first, because the
+manifest changed):
+
+1. Open a normal page, press Alt+Shift+S. Expected: badge check mark, the page is in the popup under
+   "Other".
+2. Open the settings page. Expected: "Quick-save category" shows Other and the shortcut Alt+Shift+S.
+   Choose "Recipes", open another page, press the shortcut. Expected: it is saved under Recipes.
+3. Press the shortcut on a protected page (`about:blank`, `chrome://extensions`, the add-on store).
+   Expected: red "!" badge, nothing saved.
+4. Change the shortcut in the browser's shortcut page. Expected: the new key works and the settings
+   page shows it after reloading it.
+
 ### Extension development
 
 WXT's `dev` mode wants to launch a browser, which is not possible from inside a container. The
