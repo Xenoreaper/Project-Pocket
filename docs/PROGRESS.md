@@ -190,6 +190,10 @@ from the backlog without agreeing on scope.
 
 Built 2026-12-13 (branch `feat/23-pocket-json-backup`): "Export pocket (JSON)" and "Import pocket"
 on the settings page, merge by normalised URL (ADR 0014). Open: manual smoke test (README).
+### Strip tracking parameters (#22)
+
+Built 2026-12-13 (branch `feat/22-strip-tracking`): `lib/url.ts` deny list, applied to the stored
+URL and the duplicate comparison; client only.
 
 ### Quick-save keyboard shortcut (#24)
 

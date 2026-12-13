@@ -243,7 +243,8 @@ Snapshots are bounded instead of storing full HTML:
 - JSON-LD: 80,000 characters total;
 - whole page record: 200,000 bytes.
 
-Repeated saves are an **upsert by normalised URL** (fragment removed, query kept). The page `id`,
+Repeated saves are an **upsert by normalised URL** (fragment and known tracking
+parameters removed, other query parameters kept; list in `lib/url.ts`). The page `id`,
 `savedAt`, tags and note stay; category, title, metadata and snapshot refresh; `updatedAt` changes.
 See [ADR 0002](decisions/0002-local-first-storage.md) for the reasoning and rejected alternatives.
 

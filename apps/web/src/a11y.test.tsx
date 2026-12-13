@@ -199,8 +199,12 @@ describe("focus management", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 2, name: /Your saved pages/ })).toHaveFocus(),
+    // 3 s instead of the default 1 s: the page reloads 20 cards before the focus moves,
+    // which took 1.2 s on a slow CI runner (PR #64) although it is fast locally.
+    await waitFor(
+      () =>
+        expect(screen.getByRole("heading", { level: 2, name: /Your saved pages/ })).toHaveFocus(),
+      { timeout: 3000 },
     );
   });
 
