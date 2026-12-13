@@ -733,3 +733,73 @@ def test_export_of_an_unknown_item_is_not_found(client: TestClient, anna: Header
     assert client.get("/api/items/unknown/export/mealie", headers=anna).status_code == 404
     assert client.get("/api/items/unknown/export/csv", headers=anna).status_code == 404
     assert client.post("/api/items/unknown/export/mealie", headers=anna).status_code == 404
+
+
+# --- Deleting an item (#19) ---------------------------------------------------------------
+
+
+def _item_id(client: TestClient, headers: Headers, name: str) -> str:
+    """Upload a page and return the server ID of the item."""
+    body = page(url=f"https://example.com/{name}", title=name)
+    return str(client.post("/api/items", json=body, headers=headers).json()["id"])
+
+
+def test_delete_removes_own_item(client: TestClient, anna: Headers) -> None:
+    """DELETE answers 204 without a body and the item disappears from the list."""
+    item_id = _item_id(client, anna, "soup")
+    response = client.delete(f"/api/items/{item_id}", headers=anna)
+    assert response.status_code == 204
+    assert response.content == b""
+    assert titles(client, anna) == []
+    assert client.get(f"/api/items/{item_id}/recipe", headers=anna).status_code == 404
+
+
+def test_delete_keeps_the_other_items(client: TestClient, anna: Headers) -> None:
+    """Only the named item is removed."""
+    first = _item_id(client, anna, "one")
+    _item_id(client, anna, "two")
+    assert client.delete(f"/api/items/{first}", headers=anna).status_code == 204
+    assert titles(client, anna) == ["two"]
+
+
+def test_delete_of_a_foreign_item_is_404_and_changes_nothing(
+    client: TestClient, anna: Headers, ben: Headers
+) -> None:
+    """Ben cannot delete (or probe) Anna's item: the same 404 as for an unknown ID."""
+    item_id = _item_id(client, anna, "soup")
+    assert client.delete(f"/api/items/{item_id}", headers=ben).status_code == 404
+    assert titles(client, anna) == ["soup"]
+
+
+def test_delete_of_an_unknown_id_is_404(client: TestClient, anna: Headers) -> None:
+    """An ID that never existed gives 404."""
+    assert client.delete("/api/items/nope", headers=anna).status_code == 404
+
+
+def test_delete_twice_gives_404_the_second_time(client: TestClient, anna: Headers) -> None:
+    """The second delete finds nothing; the extension treats that as "already gone"."""
+    item_id = _item_id(client, anna, "soup")
+    assert client.delete(f"/api/items/{item_id}", headers=anna).status_code == 204
+    assert client.delete(f"/api/items/{item_id}", headers=anna).status_code == 404
+
+
+def test_delete_wins_over_server_side_edits(client: TestClient, anna: Headers) -> None:
+    """An item edited in the web app (tags, note, status "done") is deleted anyway."""
+    item_id = _item_id(client, anna, "soup")
+    edit = client.patch(f"/api/items/{item_id}", json={"note": "edited"}, headers=anna)
+    assert edit.status_code == 200
+    assert client.delete(f"/api/items/{item_id}", headers=anna).status_code == 204
+    assert titles(client, anna) == []
+
+
+def test_delete_requires_login(client: TestClient) -> None:
+    """No token, no delete."""
+    assert client.delete("/api/items/x").status_code == 401
+
+
+def test_item_can_be_uploaded_again_after_delete(client: TestClient, anna: Headers) -> None:
+    """A page re-saved after the deletion becomes a new item with a new ID."""
+    old = _item_id(client, anna, "soup")
+    client.delete(f"/api/items/{old}", headers=anna)
+    assert _item_id(client, anna, "soup") != old
+    assert titles(client, anna) == ["soup"]

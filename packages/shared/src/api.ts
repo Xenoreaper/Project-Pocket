@@ -24,7 +24,7 @@ export const API_ROUTES = {
   logout: "/api/auth/logout",
   me: "/api/auth/me",
   items: "/api/items",
-  // `PATCH` edits tags and note of one item; use `itemRoute(id)`.
+  // `PATCH` edits tags and note of one item, `DELETE` removes it (204); use `itemRoute(id)`.
   item: "/api/items/{item_id}",
   // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
   itemRecipe: "/api/items/{item_id}/recipe",
@@ -44,7 +44,7 @@ function fillItemRoute(template: string, itemId: string): string {
   return template.replace("{item_id}", encodeURIComponent(itemId));
 }
 
-/** Path of `PATCH /api/items/{id}` for one item. */
+/** Path of `PATCH` and `DELETE /api/items/{id}` for one item. */
 export function itemRoute(itemId: string): string {
   return fillItemRoute(API_ROUTES.item, itemId);
 }

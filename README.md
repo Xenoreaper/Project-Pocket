@@ -264,6 +264,20 @@ every 15 minutes pending pages are retried (`alarms` permission). Switch it off 
    `chrome.alarms.get("pocket:auto-sync")`.
 5. Log out. Expected: saving still works and nothing is uploaded.
 
+**Smoke test for deleting synced pages** (both browsers, connected; ADR 0012):
+
+1. Save a page and let it sync ("Synced"; it is in the web app). Click **Delete** on its card.
+   Expected: the dialog says "It will also be deleted on the server at the next sync." Confirm.
+   Expected: the card is gone; within a few seconds the page has disappeared from the web app (reload
+   the list).
+2. Disconnect the network (or stop the server), delete another synced page. Expected: the card is
+   gone, the page is still in the web app. Reconnect and click **Sync now** (or wait up to
+   15 minutes). Expected: "Done: 0 synced, 1 deleted on the server." and the page is gone in the web app.
+3. Save a page (do not sync, e.g. while logged out or with auto sync off) and delete it. Expected: the
+   dialog does not mention the server; nothing is sent.
+4. Delete a synced page, save the same URL again at once, then sync. Expected: the page is in the
+   web app exactly once.
+
 **Quick save (keyboard shortcut).** Press **Alt+Shift+S** on any page to save it without opening the
 right-click menu. It goes into the "Quick-save category" (settings page, default "Other") and gives
 the same badge as the menu (check mark, update arrow, or "!"). The settings page shows the current

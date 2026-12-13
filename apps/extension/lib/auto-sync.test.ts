@@ -21,10 +21,18 @@ import {
   type AutoSyncDeps,
 } from "./auto-sync";
 import { savePageFromMenu } from "./save-flow";
-import { getPages, savePage, setSyncState, updatePage } from "./storage";
+import {
+  deletePage,
+  getPages,
+  getTombstones,
+  removeTombstone,
+  savePage,
+  setSyncState,
+  updatePage,
+} from "./storage";
 import type { SyncSummary } from "./sync";
 
-const CLEAN: SyncSummary = { synced: 1, failed: 0, remaining: 0 };
+const CLEAN: SyncSummary = { synced: 1, failed: 0, deleted: 0, remaining: 0 };
 
 /** Store a connection, like a finished login. */
 async function connect(): Promise<void> {
@@ -53,6 +61,10 @@ async function seedPage(url: string) {
 /** A fake `runSync` that marks every page synced, like a successful run. */
 function fakeDeps(summary: SyncSummary = CLEAN) {
   const run = vi.fn(async () => {
+    // Sending the deletions: a real run removes each tombstone after the server's answer.
+    for (const tombstone of await getTombstones()) {
+      await removeTombstone(tombstone.id);
+    }
     for (const page of await getPages()) {
       await setSyncState(
         page.id,
@@ -166,6 +178,7 @@ describe("autoSyncNow", () => {
     const run = vi.fn(async (): Promise<SyncSummary> => ({
       synced: 0,
       failed: 0,
+      deleted: 0,
       remaining: 1,
       error: "The server could not be reached. Try again later.",
     }));
@@ -231,6 +244,43 @@ describe("trigger after a save or edit", () => {
 
     await updatePage(page.id, { tags: ["quick"] });
     await elapse();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("deleting a synced page starts a sync (to delete it on the server)", async () => {
+    /** The page key disappears, but the new tombstone is what asks for a sync. */
+    await connect();
+    const page = await seedPage("https://example.org/a");
+    await setSyncState(page.id, { status: "synced", serverId: "s", syncedAt: "x" }, page.updatedAt);
+    const { run, deps } = fakeDeps();
+    listen(deps);
+
+    await deletePage(page.id);
+    await elapse();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("deleting a page that was never synced starts no sync", async () => {
+    /** Nothing to tell the server, so nothing to do. */
+    await connect();
+    const page = await seedPage("https://example.org/a");
+    const { run, deps } = fakeDeps();
+    listen(deps);
+
+    await deletePage(page.id);
+    await elapse();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("autoSyncNow runs when only a tombstone waits", async () => {
+    /** No unsynced page, but a deletion is pending (the 15-minute timer case). */
+    await connect();
+    const page = await seedPage("https://example.org/a");
+    await setSyncState(page.id, { status: "synced", serverId: "s", syncedAt: "x" }, page.updatedAt);
+    await deletePage(page.id);
+    const { run, deps } = fakeDeps();
+
+    await autoSyncNow(deps);
     expect(run).toHaveBeenCalledTimes(1);
   });
 
