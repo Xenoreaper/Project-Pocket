@@ -52,6 +52,25 @@ interface ShoppingListBarProps {
   onExpired: (message: string) => void;
 }
 
+/**
+ * CSS classes that show ingredient groups (#57, ADR 0011): lines of one group are
+ * consecutive and carry the same `group`. A group of several lines gets a bar on the left
+ * ("shopping-grouped") and some space above its first line ("shopping-group-start"); a
+ * single line looks as before. Same idea as the blank lines in the Markdown file.
+ *
+ * @param lines the lines of the list, in the order the server sent them
+ * @param index position of the line to style
+ * @returns the class names, or an empty string for a line that is alone in its group
+ */
+function groupClass(lines: ShoppingListResponse["lines"], index: number): string {
+  // `?.` because the compiler treats every array access as possibly undefined.
+  const group = lines[index]?.group;
+  const sameAsPrevious = lines[index - 1]?.group === group;
+  const sameAsNext = lines[index + 1]?.group === group;
+  if (!sameAsPrevious && !sameAsNext) return "";
+  return sameAsPrevious ? "shopping-grouped" : "shopping-grouped shopping-group-start";
+}
+
 /** Text of a reason in the "skipped" note. */
 const SKIP_TEXT = { no_recipe: "has no recipe", not_found: "was not found" } as const;
 
@@ -192,8 +211,8 @@ export function ShoppingListBar({ selection, getToken, onExpired }: ShoppingList
           ) : (
             <>
               <ul className="shopping-lines">
-                {panel.list.lines.map((line, index) => (
-                  <li key={index}>
+                {panel.list.lines.map((line, index, all) => (
+                  <li key={index} className={groupClass(all, index)}>
                     <span>{line.text}</span>
                     {/* Where the line came from: matters when amounts were added up. */}
                     <span className="muted"> ({line.sources.join(", ")})</span>

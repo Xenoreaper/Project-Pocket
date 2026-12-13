@@ -103,6 +103,7 @@ does not read pages until the user asks it to save one.
 | `lib/capture.ts`                         | Self-contained page collector, metadata/JSON-LD/text extraction, limits     |
 | `lib/storage.ts`                         | Versioned CRUD, URL normalisation, duplicate upsert, categories, validation |
 | `lib/save-flow.ts`                       | Capture → save → badge workflow, testable through dependency injection      |
+| `lib/quick-save.ts`                      | `quick-save` keyboard command → active tab + chosen category → save flow    |
 | `entrypoints/popup/App.tsx`              | Load pages, search/filter, mutations, custom category form                  |
 | `entrypoints/popup/PageCard.tsx`         | One page card: open, recategorise, edit tags/note, delete                   |
 | `entrypoints/popup/ConnectionStatus.tsx` | "Local only" or "Connected as …", link to the settings page                 |
@@ -116,7 +117,8 @@ does not read pages until the user asks it to save one.
 | --------------------------- | -------------------------------------------------------------------------------------- |
 | `storage`                   | save and read the local pocket                                                         |
 | `contextMenus`              | build "Save to Pocket ▸ category"                                                      |
-| `activeTab`                 | temporary access to the page the user chose to save                                    |
+| `activeTab`                 | temporary access to the page the user chose to save (menu click or the shortcut)       |
+| `commands` (manifest key)   | the `quick-save` shortcut (suggested Alt+Shift+S); no install warning                  |
 | `scripting`                 | inject the capture function after the context-menu click                               |
 | `identity`                  | open Keycloak's login window and catch its redirect (M2)                               |
 | `optional_host_permissions` | ask, when connecting, for access to exactly the server's (and Keycloak's) address (M2) |
@@ -178,6 +180,12 @@ sequenceDiagram
 
     User->>Popup: Sync now
     Popup->>BG: runtime.sendMessage({type: "pocket:sync"})
+    BG->>Local: Tombstones (synced pages the user deleted)
+    loop one tombstone at a time
+        BG->>API: DELETE /api/items/{serverId}
+        API-->>BG: 204 (or 404 = already gone)
+        BG->>Local: remove the tombstone
+    end
     BG->>Local: Pages with sync ≠ synced
     loop one page at a time
         BG->>API: POST /api/items (bearer token, renewed if needed)
@@ -195,7 +203,9 @@ sequenceDiagram
 | Offline or server fault (5xx) | sync stops; states stay unchanged; the next click continues        |
 | Login no longer valid (401)   | connection removed; the user logs in again                         |
 | Logout or expired login       | every page goes back to `local` (the next server has none of them) |
-| Page deleted locally          | stays on the server (M2); the delete dialog says so                |
+| Synced page deleted locally   | a tombstone is kept; the next sync sends `DELETE` (ADR 0012)       |
+| DELETE answered 204 or 404    | tombstone removed (404 = already gone)                             |
+| DELETE fails (offline, 5xx)   | tombstone kept; the sync stops and retries next time               |
 
 The sync runs in the background worker so it continues when the popup closes. Only one run happens
 at a time; a second click joins the running one.
@@ -207,6 +217,8 @@ at a time; a second click joins the running one.
 ```text
 pocket:v1:page:<uuid>       → SavedPage
 pocket:v1:category:<uuid>   → CategoryDefinition (custom categories only)
+pocket:v1:deleted:<uuid>    → DeletedPage: tombstone of a synced page the user deleted
+                              (id, serverId, url, deletedAt); removed after the server's answer
 ```
 
 Built-in categories (`recipes`, `diy`, `lyrics`, `other`) are part of the shared code. Custom IDs use
@@ -347,11 +359,12 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)                                                                        |
 | `POST /api/items/{id}/extract`       | built   | Queue extraction again (owner only; answers `pending`)                                                         |
 | `PATCH /api/items/{id}`              | built   | Edit tags and note (owner only)                                                                                |
+| `DELETE /api/items/{id}`             | built   | Delete one item, 204 (owner only; 404 otherwise; ADR 0012)                                                     |
 | `PUT /api/items/{id}/recipe`         | built   | Save an edited recipe, status `done` (ADR 0009)                                                                |
 | `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON (status `ok` or `done`)                                                        |
 | `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie (ADR 0007)                                                                             |
 | `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                                                                                     |
-| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes; `?format=markdown` (ADR 0011)                                            |
+| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes, `group` per line; `?format=markdown` (ADR 0011)                          |
 | `GET /api/items/export.csv`          | planned | Export the whole item list as CSV                                                                              |
 
 ## Key design decisions

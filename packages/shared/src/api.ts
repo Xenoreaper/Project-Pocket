@@ -24,7 +24,7 @@ export const API_ROUTES = {
   logout: "/api/auth/logout",
   me: "/api/auth/me",
   items: "/api/items",
-  // `PATCH` edits tags and note of one item; use `itemRoute(id)`.
+  // `PATCH` edits tags and note of one item, `DELETE` removes it (204); use `itemRoute(id)`.
   item: "/api/items/{item_id}",
   // `{item_id}` is a placeholder; use `recipeRoute(id)` to fill it in.
   itemRecipe: "/api/items/{item_id}/recipe",
@@ -44,7 +44,7 @@ function fillItemRoute(template: string, itemId: string): string {
   return template.replace("{item_id}", encodeURIComponent(itemId));
 }
 
-/** Path of `PATCH /api/items/{id}` for one item. */
+/** Path of `PATCH` and `DELETE /api/items/{id}` for one item. */
 export function itemRoute(itemId: string): string {
   return fillItemRoute(API_ROUTES.item, itemId);
 }
@@ -266,6 +266,8 @@ export interface ShoppingLineResponse {
   text: string;
   /** Names of the recipes the line came from. */
   sources: string[];
+  /** Display name of the ingredient group; consecutive lines with the same value belong together. */
+  group: string;
 }
 
 /** An ID that contributed no recipe: "no_recipe" (not extracted) or "not_found". */
@@ -457,6 +459,7 @@ export function isShoppingListResponse(value: unknown): value is ShoppingListRes
         isStringOrNull(line.unit) &&
         typeof line.name === "string" &&
         typeof line.text === "string" &&
+        typeof line.group === "string" &&
         Array.isArray(line.sources) &&
         line.sources.every((source) => typeof source === "string"),
     ) &&

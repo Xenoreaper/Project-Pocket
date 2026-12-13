@@ -212,7 +212,17 @@ describe("focus management", () => {
         json({ items: [makeItem({ id: "a", title: "Pasta", extractionStatus: "ok" })], total: 1 }),
       "POST /api/shopping-list": () =>
         json({
-          lines: [{ amount: null, unit: null, name: "Salz", text: "Salz", sources: ["Pasta"] }],
+          // `group` is required since #57 (ingredient groups in the shopping list).
+          lines: [
+            {
+              amount: null,
+              unit: null,
+              name: "Salz",
+              text: "Salz",
+              sources: ["Pasta"],
+              group: "Salz",
+            },
+          ],
           recipes: ["Pasta"],
           skipped: [],
         }),

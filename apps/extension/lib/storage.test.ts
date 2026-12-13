@@ -15,7 +15,12 @@ import {
   StorageError,
   addCategory,
   deleteCategory,
+  clearTombstones,
   deletePage,
+  getTombstones,
+  isDeletedPage,
+  removeTombstone,
+  serverIdOf,
   getCategories,
   getPage,
   getPages,
@@ -260,6 +265,95 @@ describe("deletePage", () => {
     expect(await getPage(saved.page.id)).toBeUndefined();
     expect(await deletePage(saved.page.id)).toBe(false);
   });
+
+  it("leaves no tombstone for a page that was never synced", async () => {
+    const saved = await savePage(makeInput());
+
+    await deletePage(saved.page.id);
+
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("leaves a tombstone for a synced page", async () => {
+    const { page } = await savePage(makeInput());
+    await setSyncState(
+      page.id,
+      { status: "synced", serverId: "s1", syncedAt: "x" },
+      page.updatedAt,
+    );
+
+    await deletePage(page.id);
+
+    expect(await getPage(page.id)).toBeUndefined();
+    const [tombstone] = await getTombstones();
+    expect(tombstone).toMatchObject({ id: page.id, serverId: "s1", url: page.url });
+    expect(isDeletedPage(tombstone)).toBe(true);
+  });
+
+  it("keeps the server ID of a synced page that was edited, and tombstones it", async () => {
+    const { page } = await savePage(makeInput());
+    await setSyncState(
+      page.id,
+      { status: "synced", serverId: "s1", syncedAt: "x" },
+      page.updatedAt,
+    );
+    await updatePage(page.id, { note: "changed" });
+
+    await deletePage(page.id);
+
+    expect((await getTombstones()).map((t) => t.serverId)).toEqual(["s1"]);
+  });
+
+  it("leaves no tombstone for a failed (never synced) page", async () => {
+    const { page } = await savePage(makeInput());
+    await setSyncState(page.id, { status: "error", message: "too large" }, page.updatedAt);
+
+    await deletePage(page.id);
+
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("removes one tombstone, clears all, and skips invalid records", async () => {
+    for (const url of ["https://example.com/a", "https://example.com/b"]) {
+      const { page } = await savePage(makeInput({ url }));
+      await setSyncState(
+        page.id,
+        { status: "synced", serverId: `s-${url}`, syncedAt: "x" },
+        page.updatedAt,
+      );
+      await deletePage(page.id);
+    }
+    await fakeBrowser.storage.local.set({ "pocket:v1:deleted:broken": { id: 5 } });
+    const [first] = await getTombstones();
+    expect(await getTombstones()).toHaveLength(2);
+
+    await removeTombstone(first!.id);
+    expect(await getTombstones()).toHaveLength(1);
+
+    await clearTombstones();
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("drops the tombstones when the sync states are reset (logout)", async () => {
+    const { page } = await savePage(makeInput());
+    await setSyncState(
+      page.id,
+      { status: "synced", serverId: "s1", syncedAt: "x" },
+      page.updatedAt,
+    );
+    await deletePage(page.id);
+
+    await resetSyncStates();
+
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("reads the server ID only from synced and pending pages", async () => {
+    const { page } = await savePage(makeInput());
+    expect(serverIdOf(page)).toBeUndefined();
+    expect(serverIdOf({ ...page, sync: { status: "pending" } })).toBeUndefined();
+    expect(serverIdOf({ ...page, sync: { status: "pending", serverId: "s" } })).toBe("s");
+  });
 });
 
 describe("categories", () => {
@@ -405,7 +499,7 @@ describe("deleteCategory", () => {
     expect(movedSecond?.category).toBe("recipes");
     expect(movedFirst?.updatedAt).toBe("2026-10-22T11:00:00.000Z");
     // The synced page is now waiting to be uploaded again.
-    expect(movedFirst?.sync).toEqual({ status: "pending" });
+    expect(movedFirst?.sync).toEqual({ status: "pending", serverId: "s1" });
     // The never-synced page keeps its `local` state after the move.
     expect(movedSecond?.sync).toEqual({ status: "local" });
     // The unrelated page was left alone: still in `lyrics`, same timestamps.
@@ -505,7 +599,7 @@ describe("sync state", () => {
 
     await updatePage(page.id, { tags: ["new"] });
 
-    expect((await getPage(page.id))?.sync).toEqual({ status: "pending" });
+    expect((await getPage(page.id))?.sync).toEqual({ status: "pending", serverId: "s1" });
   });
 
   it("marks a synced page as pending when it is saved again", async () => {
@@ -514,7 +608,7 @@ describe("sync state", () => {
 
     await savePage(makeInput({ title: "Changed title" }));
 
-    expect((await getPage(page.id))?.sync).toEqual({ status: "pending" });
+    expect((await getPage(page.id))?.sync).toEqual({ status: "pending", serverId: "s1" });
   });
 
   it("leaves never-synced pages local after an edit", async () => {

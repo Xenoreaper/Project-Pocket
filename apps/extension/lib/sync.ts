@@ -9,12 +9,20 @@
  * page is marked `synced` at once. If the sync stops halfway (offline, browser
  * closed), nothing is lost: the next sync continues with the remaining pages.
  * The server merges pages by URL, so uploading one twice is harmless.
+ *
+ * Deletions go first (issue #19): for every tombstone (a synced page the user
+ * deleted) the sync sends `DELETE /api/items/{id}`. They run before the uploads
+ * on purpose: if the user deleted a page and saved the same URL again, the
+ * server item with that URL must be deleted BEFORE the new page is uploaded,
+ * otherwise the upload would merge into the old item and a later delete would
+ * remove the fresh copy.
  */
 import { getCategoryLabel } from "@project-pocket/shared";
 import {
   API_ROUTES,
   apiErrorMessage,
   isSyncedItem,
+  itemRoute,
   toSyncPayload,
 } from "@project-pocket/shared/api";
 import { browser } from "wxt/browser";
@@ -26,7 +34,14 @@ import {
   originPattern,
   type ConnectionDeps,
 } from "./connection";
-import { getCategories, getPages, needsSync, setSyncState } from "./storage";
+import {
+  getCategories,
+  getPages,
+  getTombstones,
+  needsSync,
+  removeTombstone,
+  setSyncState,
+} from "./storage";
 
 /** Message the popup sends to start a sync. */
 export const SYNC_MESSAGE = "pocket:sync";
@@ -35,9 +50,11 @@ export const SYNC_MESSAGE = "pocket:sync";
 export interface SyncSummary {
   /** Pages uploaded successfully in this run. */
   synced: number;
-  /** Pages the server refused (too large, invalid); marked `error`. */
+  /** Pages the server refused (too large, invalid); marked `error`. Also counts refused deletions. */
   failed: number;
-  /** Pages still waiting for a sync after this run. */
+  /** Deleted pages whose server copy was removed in this run (or was already gone). */
+  deleted: number;
+  /** Pages and deletions still waiting for a sync after this run. */
   remaining: number;
   /** Why the run stopped early, if it did (offline, login expired, …). */
   error?: string;
@@ -59,6 +76,7 @@ export const defaultSyncDeps: SyncDeps = {
 /** Turn a sync summary into one short sentence. */
 export function describeSync(summary: SyncSummary): string {
   const parts = [`${summary.synced} synced`];
+  if (summary.deleted > 0) parts.push(`${summary.deleted} deleted on the server`);
   if (summary.failed > 0) parts.push(`${summary.failed} failed`);
   if (summary.remaining > 0) parts.push(`${summary.remaining} still to sync`);
   const counts = parts.join(", ");
@@ -74,9 +92,9 @@ export function isSyncRequest(message: unknown): boolean {
   );
 }
 
-/** Count the pages that still need a sync. */
+/** Count the pages to upload plus the deletions still to send. */
 async function countRemaining(): Promise<number> {
-  return (await getPages()).filter(needsSync).length;
+  return (await getPages()).filter(needsSync).length + (await getTombstones()).length;
 }
 
 /**
@@ -91,9 +109,11 @@ async function countRemaining(): Promise<number> {
 export async function syncPages(deps: SyncDeps = defaultSyncDeps): Promise<SyncSummary> {
   let synced = 0;
   let failed = 0;
+  let deleted = 0;
   const stop = async (error: string): Promise<SyncSummary> => ({
     synced,
     failed,
+    deleted,
     remaining: await countRemaining(),
     error,
   });
@@ -107,6 +127,42 @@ export async function syncPages(deps: SyncDeps = defaultSyncDeps): Promise<SyncS
       return await stop("The extension has no access to the server anymore. Connect again.");
     }
 
+    // Step 1: send the deletions (see the header comment for why they come first).
+    for (const tombstone of await getTombstones()) {
+      const { token } = await getAccessToken(deps);
+
+      let response: Response;
+      try {
+        response = await deps.fetch(`${connection.serverUrl}${itemRoute(tombstone.serverId)}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch {
+        // Offline: the tombstone stays and the next sync tries again.
+        return await stop("The server could not be reached. Try again later.");
+      }
+
+      // 204 = deleted. 404 = already gone (deleted in the web app, or by an
+      // earlier run whose answer we never saw): the goal is reached either way.
+      // Any 2xx counts (the server sends 204; a proxy might rewrite it).
+      if (response.ok || response.status === 404) {
+        await removeTombstone(tombstone.id);
+        deleted += 1;
+        continue;
+      }
+      if (response.status === 401) {
+        await clearConnection();
+        return await stop("The login is no longer valid. Please log in again.");
+      }
+      if (response.status >= 500) {
+        return await stop(`The server had a problem (HTTP ${response.status}). Try again later.`);
+      }
+      // Another 4xx (for example a proxy or an old server that refuses DELETE):
+      // keep the tombstone, count it, and do not block the uploads below.
+      failed += 1;
+    }
+
+    // Step 2: upload the pages that are not synced yet.
     const categories = await getCategories();
     const pages = (await getPages()).filter(needsSync);
 
@@ -163,7 +219,7 @@ export async function syncPages(deps: SyncDeps = defaultSyncDeps): Promise<SyncS
       );
       failed += 1;
     }
-    return { synced, failed, remaining: await countRemaining() };
+    return { synced, failed, deleted, remaining: await countRemaining() };
   } catch (error) {
     return await stop(
       error instanceof Error ? error.message : "The sync failed. Please try again.",

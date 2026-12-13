@@ -26,6 +26,7 @@
       "get"
     ],
     "/api/items/{item_id}": [
+      "delete",
       "patch"
     ],
     "/api/items/{item_id}/export/csv": [
@@ -268,6 +269,7 @@
     "ShoppingLineResponse": {
       "properties": [
         "amount",
+        "group",
         "name",
         "sources",
         "text",
@@ -275,6 +277,7 @@
       ],
       "required": [
         "amount",
+        "group",
         "name",
         "sources",
         "text",

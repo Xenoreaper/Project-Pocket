@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
 import { CONNECTION_KEY, getConnection } from "../../lib/connection";
+import { addCategory, deleteCategory } from "../../lib/storage";
+import { getQuickSaveCategory, setQuickSaveCategory } from "../../lib/quick-save";
 import OptionsApp from "./OptionsApp";
 
 const SERVER = "https://pocket.example.org";
@@ -245,5 +247,67 @@ describe("settings page", () => {
     await waitFor(() =>
       expect(screen.getByRole("checkbox", { name: /sync automatically/i })).not.toBeChecked(),
     );
+  });
+});
+
+/**
+ * Install a fake `browser.commands` (the fake browser may not provide one).
+ * `getAll` answers with the given command list.
+ */
+function stubCommands(commands: { name: string; shortcut?: string }[]): void {
+  Object.defineProperty(fakeBrowser, "commands", {
+    value: { getAll: vi.fn().mockResolvedValue(commands) },
+    configurable: true,
+  });
+}
+
+describe("quick-save settings", () => {
+  it("shows the current shortcut and the default category", async () => {
+    /** The shortcut comes from commands.getAll(); "Other" is the default. */
+    stubCommands([{ name: "quick-save", shortcut: "Alt+Shift+S" }]);
+    render(<OptionsApp />);
+
+    expect(await screen.findByText("Alt+Shift+S")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Quick-save category")).toHaveValue("other"));
+  });
+
+  it("says so when no shortcut is assigned", async () => {
+    /** An empty shortcut means the user removed it or the key is taken. */
+    stubCommands([{ name: "quick-save", shortcut: "" }]);
+    render(<OptionsApp />);
+
+    expect(await screen.findByText("not set")).toBeInTheDocument();
+  });
+
+  it("stores the chosen category", async () => {
+    /** Changing the dropdown writes the setting the background worker reads. */
+    stubCommands([]);
+    render(<OptionsApp />);
+
+    const select = await screen.findByLabelText("Quick-save category");
+    await waitFor(() => expect(select.querySelectorAll("option").length).toBeGreaterThan(1));
+    fireEvent.change(select, { target: { value: "recipes" } });
+
+    await waitFor(async () => expect(await getQuickSaveCategory()).toBe("recipes"));
+  });
+
+  it("shows Other when the stored custom category was deleted", async () => {
+    /** The dropdown must not point at a category that no longer exists. */
+    stubCommands([]);
+    const custom = await addCategory("Weekend cooking");
+    await setQuickSaveCategory(custom.id);
+    await deleteCategory(custom.id);
+    render(<OptionsApp />);
+
+    await waitFor(() => expect(screen.getByLabelText("Quick-save category")).toHaveValue("other"));
+  });
+
+  it("shows a stored category after a reload", async () => {
+    /** The dropdown reflects storage, not just the default. */
+    stubCommands([]);
+    await setQuickSaveCategory("diy");
+    render(<OptionsApp />);
+
+    await waitFor(() => expect(screen.getByLabelText("Quick-save category")).toHaveValue("diy"));
   });
 });

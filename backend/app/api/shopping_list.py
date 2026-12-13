@@ -42,6 +42,10 @@ class ShoppingLineResponse(ApiModel):
     text: str
     # Names of the recipes the line came from.
     sources: list[str]
+    # Same ingredient group (#57): consecutive lines with the same `group` belong together
+    # ("1 TL Salz", "1 Prise Salz", "1 tsp salt"). The value is the group's display name.
+    # Added later; clients that ignore it still work.
+    group: str
 
 
 class SkippedItem(ApiModel):
@@ -131,6 +135,7 @@ def create_shopping_list(
                 name=line.name,
                 text=line.text,
                 sources=line.sources,
+                group=line.group,
             )
             for line in lines
         ],

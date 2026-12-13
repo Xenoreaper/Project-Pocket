@@ -2,7 +2,7 @@
  * Automatic sync: start `runSync()` by itself, without the user clicking "Sync now".
  *
  * Two triggers feed the same function:
- * 1. A page was saved or edited (a short debounce collects several changes into one run).
+ * 1. A page was saved, edited or deleted (a short debounce collects several changes into one run).
  * 2. A timer (`browser.alarms`) fires every 15 minutes and retries what is still pending.
  *
  * Local first stays intact: saving never waits for a sync. The triggers only
@@ -16,7 +16,7 @@
  */
 import { browser } from "wxt/browser";
 import { CONNECTION_KEY, getConnection } from "./connection";
-import { PAGE_KEY_PREFIX, getPages, needsSync } from "./storage";
+import { DELETED_KEY_PREFIX, PAGE_KEY_PREFIX, getPages, getTombstones, needsSync } from "./storage";
 import { runSync, type SyncSummary } from "./sync";
 
 /** Storage key of the "Sync automatically" setting (a boolean). */
@@ -77,7 +77,8 @@ export async function autoSyncNow(
     }
     let summary: SyncSummary | undefined;
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
-      if (!(await getPages()).some(needsSync)) {
+      // Pages to upload or deleted pages whose server copy still exists.
+      if (!(await getPages()).some(needsSync) && (await getTombstones()).length === 0) {
         break;
       }
       summary = await deps.runSync();
@@ -154,7 +155,11 @@ export function handleStorageChange(
       next.updatedAt !== pageInfo(change.oldValue)?.updatedAt
     );
   });
-  if (edited || loggedIn) {
+  // A synced page was deleted: its tombstone is new and the server copy must go too (#19).
+  const deleted = Object.entries(changes).some(
+    ([key, change]) => key.startsWith(DELETED_KEY_PREFIX) && change.newValue !== undefined,
+  );
+  if (edited || loggedIn || deleted) {
     scheduleAutoSync(deps);
   }
 }

@@ -11,8 +11,15 @@ import { headerOf, installFetch, json, makeItem } from "./test-helpers";
 
 const LIST = {
   lines: [
-    { amount: "650", unit: "g", name: "Mehl", text: "650 g Mehl", sources: ["Pasta", "Brot"] },
-    { amount: null, unit: null, name: "Salz", text: "Salz", sources: ["Pasta"] },
+    {
+      amount: "650",
+      unit: "g",
+      name: "Mehl",
+      text: "650 g Mehl",
+      sources: ["Pasta", "Brot"],
+      group: "Mehl",
+    },
+    { amount: null, unit: null, name: "Salz", text: "Salz", sources: ["Pasta"], group: "Salz" },
   ],
   recipes: ["Pasta", "Brot"],
   skipped: [],
@@ -126,6 +133,45 @@ describe("the merged list", () => {
     const call = fetchMock.mock.calls.find(([url]) => String(url) === "/api/shopping-list");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ itemIds: ["a", "b"] });
     expect(headerOf(call?.[1], "Authorization")).toBe("Bearer pkt_stored");
+  });
+
+  it("marks consecutive lines of one ingredient group and leaves single lines alone", async () => {
+    /** One line of the fake answer; `group` is what the server sends for the same ingredient. */
+    const line = (text: string, name: string, group: string) => ({
+      amount: null,
+      unit: null,
+      name,
+      text,
+      sources: ["Pasta"],
+      group,
+    });
+    serve(() =>
+      json({
+        lines: [
+          line("1 tsp salt", "salt", "salt"),
+          line("1 TL Salz", "Salz", "salt"),
+          line("1 Prise Salz", "Salz", "salt"),
+          line("1 Frühlingszwiebeln", "Frühlingszwiebeln", "Frühlingszwiebeln"),
+        ],
+        recipes: ["Pasta"],
+        skipped: [],
+      }),
+    );
+    render(<App />);
+    await screen.findByText("Pasta");
+    fireEvent.click(checkbox("Pasta"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Shopping list (1)" }));
+
+    const first = (await screen.findByText("1 tsp salt")).closest("li");
+    expect(first).toHaveClass("shopping-grouped", "shopping-group-start");
+    expect(screen.getByText("1 TL Salz").closest("li")).toHaveClass("shopping-grouped");
+    expect(screen.getByText("1 TL Salz").closest("li")).not.toHaveClass("shopping-group-start");
+    expect(screen.getByText("1 Prise Salz").closest("li")).toHaveClass("shopping-grouped");
+    // The line that is alone in its group looks like before.
+    expect(screen.getByText("1 Frühlingszwiebeln").closest("li")).not.toHaveClass(
+      "shopping-grouped",
+    );
   });
 
   it("says so when none of the selected pages has a recipe", async () => {

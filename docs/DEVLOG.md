@@ -10,9 +10,12 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
+  (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
+  extension now deletes the server copy at the next sync (ADR 0012).
 - **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
   awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
-  list (#14) done; M6 started (Playwright E2E #15 built, waiting for review; contrast and buttons
+  list (#14) done, ingredient grouping (#57) built; M6 started (Playwright E2E #15 built, waiting for review; contrast and buttons
   #51 built).
 - **Works (tested by the humans 2026-12-13, Chromium + Firefox + phone):** saving and automatic
   sync; Keycloak login in Firefox without a per-install origin; background extraction with status
@@ -27,8 +30,10 @@ coding agent, following `AGENTS.md`.
   management, labels and landmarks (branch `feat/16-states-a11y`, pull request pending). The
   keyboard walkthrough and a screen reader check by the humans are open; the extension popup and
   options were not touched.
-- **Next:** check the updated badges and the new look in a browser, the keyboard walkthrough for
-  #16, review of Playwright E2E (#15), final docs (#17).
+- **Quick save (#24):** shortcut Alt+Shift+S and "Quick-save category" built; real-browser smoke test
+  (README) open.
+- **Next:** one combined manual check at the end (badges, new look, keyboard walkthrough,
+  shopping list groups, delete sync, quick save, Mealie push); final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
   against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
   Excel is used); the shopping list (select 2-3 recipes, check merged amounts,
@@ -60,6 +65,65 @@ coding agent, following `AGENTS.md`.
   shopping-list messages are longer now).
 - Verified: `make verify` and `make e2e` green. **Not verified:** keyboard-only use in a real
   browser, a screen reader, phone width.
+
+### 2026-12-13: Shopping list groups the same ingredient across units (#57)
+
+- Why: the first real test of #14 left "1 tsp salt", "1 Prise Salz" and "1 TL Salz" (and "0.75 cup
+  panko" / "150 g Panko") spread over the list.
+- What: `ingredient_key` in `backend/app/exporters/shopping_list.py` builds a key per line (lower
+  case, no accents, bracket and comma notes ignored, a few plural rules on the last word, a
+  10-word German/English synonym table). Lines with the same key are placed together: lines with
+  an amount first (by unit), then lines without. The merge itself is unchanged: nothing is
+  converted or added across units. The API adds `group` to each line (additive); Markdown puts a
+  blank line around groups of several lines (still one `- [ ]` per line); the web panel marks
+  such groups with a bar on the left. ADR 0011 rule 10 records the rules and limits. The real test
+  lines are a pytest fixture.
+- Verified: `make verify` (see the pull request for the result); backend and Vitest tests for the
+  fixture, plural and synonym cases, false-merge guards, ordering and Markdown. Not verified:
+  the real browser and phone look of the grouping (the humans tick the same three recipes again
+  and compare with the earlier list).
+- Next: manual check, then #16 and #17.
+
+### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
+
+- Why: ADR 0006 left deletions out; a deleted page stayed on the server.
+- Backend: `DELETE /api/items/{id}` (owner only, 204; 404 for unknown and foreign IDs; the delete
+  wins even over edits made on the server). The contract snapshot was refreshed.
+- Extension: `deletePage` writes a tombstone (`pocket:v1:deleted:<id>`) for pages with a server
+  copy; `syncPages` sends the deletions BEFORE the uploads (a re-saved URL would otherwise merge into
+  the old server item). 204/404 remove the tombstone, offline/5xx keep it and stop, 401 logs out, other
+  4xx keep it without blocking uploads. Auto sync reacts to a new tombstone. Logout clears tombstones.
+  `SyncState` `pending` now keeps the optional `serverId`, so edit-then-delete still finds the copy.
+  The popup confirmation says the server copy is deleted at the next sync. `SyncSummary` has a new
+  field `deleted`.
+- Decisions and limits: ADR 0012 (the web app does not delete yet, so an item deleted there is
+  re-uploaded if the extension still has the page and edits it).
+- Verified: `make verify` (backend 376 tests, extension/shared/web Vitest with coverage) and
+  `make build-all` green. **Not verified:** the real browsers (Chrome, Firefox) and a real server;
+  smoke test in the README.
+- Expected conflicts: `apps/extension/entrypoints/background.ts` was not changed here.
+- Next: confirm in the browsers; a Delete button in the web app (follow-up).
+
+### 2026-12-13: Quick-save keyboard shortcut (#24)
+
+- Why: saving needed a right-click and a category choice every time.
+- Manifest change: `commands.quick-save` with suggested key Alt+Shift+S (both browsers). A command
+  shortcut grants `activeTab` for the tab (Chrome docs "activeTab"; MDN "activeTab permission",
+  Firefox 63+), so no new permission is needed. Chrome needs Ctrl or Alt, Ctrl+Alt is forbidden; we
+  know of no built-in Chrome/Firefox use of Alt+Shift+S (not checked on every OS and layout).
+- `lib/quick-save.ts`: `handleCommand` (ignores other commands, takes the tab from the event or looks
+  up the active tab, error badge without a tab) calls the existing `savePageFromMenu`, so capture,
+  storage, badge and auto sync are unchanged. Forbidden pages fail in capture and show "!" as in the
+  menu. Setting "Quick-save category" (`pocket:v1:settings:quickSaveCategory`), default "Other": a
+  fixed default is predictable; "most recently used" would need a write on every save.
+- Settings page: category dropdown, current shortcut from `commands.getAll()` and the hint where to
+  change it. The issue said "in the popup"; the settings page was chosen as the place for settings.
+- `background.ts`: one `commands.onCommand` listener (small change; conflicts expected with #19 only
+  in the import and listener lines).
+- Verified: Vitest (new tests in `quick-save.test.ts` and `OptionsApp.test.tsx`), `make verify`,
+  `make build-all`; both built manifests contain the command. **Not verified:** the real shortcut in
+  Chrome and Firefox (smoke test in the README).
+- Next: humans run the smoke test.
 
 ### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
 

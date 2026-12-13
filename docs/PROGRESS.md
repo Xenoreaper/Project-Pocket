@@ -74,6 +74,9 @@ pocket.
 - [x] Web app login (local, Keycloak and LDAP) and item list (#3, PR #28)
 - [x] Automatic sync after saving and every 15 minutes, setting "Sync automatically" (#18; browser
       check by the humans pending)
+- [x] Deleting a synced page deletes its server copy at the next sync: `DELETE /api/items/{id}`,
+      tombstones for offline deletes, ADR 0012 (#19; browser check by the humans pending). A
+      "Delete" button in the web app is a follow-up (not done).
 - [x] M2 documentation: ADR 0006 for accounts and sync, `ARCHITECTURE.md` updated (#4)
 
 **Acceptance criteria:**
@@ -139,6 +142,8 @@ Goal: get data out of the pocket.
       (URL + token from environment, never committed)
 - [x] Shopping-list export: merge ingredients of selected recipes, Markdown download and copy
       (#14, ADR 0011; manual browser check open)
+- [x] Shopping list: lines of the same ingredient in different units are grouped (#57, ADR 0011
+      rule 10; manual browser check open)
 - [x] Tests for every exporter; no real Mealie instance required in tests
 
 **Acceptance criteria:**
@@ -181,6 +186,12 @@ New feature ideas are added here as ready-to-paste GitHub issue drafts before th
 Copy the title, description and acceptance criteria into GitHub Projects; do not implement directly
 from the backlog without agreeing on scope.
 
+### Quick-save keyboard shortcut (#24)
+
+Built 2026-12-13 (branch `feat/24-quick-save-shortcut`): `commands` entry `quick-save` (Alt+Shift+S),
+"Quick-save category" on the settings page (default "Other"), same save flow and badge as the
+context menu. Open: manual smoke test in Chrome and Firefox (README).
+
 ### Automatic sync
 
 **Title:** `feat(extension): sync automatically after saving and on a timer`
@@ -202,6 +213,8 @@ action"; saving must still work offline and without an account.
 ### Delete synced pages on the server
 
 **Title:** `feat: delete a synced page on the server too`
+
+**Status:** built, see ADR 0012 (#19); browser check by the humans pending.
 
 **Description:** Deleting a page in the extension keeps its server copy (M2). Users should be able
 to delete it on the server as well.

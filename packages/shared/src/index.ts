@@ -179,7 +179,8 @@ export interface PageSnapshot {
  */
 export type SyncState =
   | { status: "local" }
-  | { status: "pending" }
+  // `serverId` is kept after a synced page was edited, so a later delete still knows its server copy (#19).
+  | { status: "pending"; serverId?: string }
   | { status: "synced"; serverId: string; syncedAt: string }
   | { status: "error"; message: string };
 
@@ -276,8 +277,9 @@ export function isSyncState(value: unknown): value is SyncState {
 
   switch (value.status) {
     case "local":
-    case "pending":
       return true;
+    case "pending":
+      return value.serverId === undefined || typeof value.serverId === "string";
     case "synced":
       return typeof value.serverId === "string" && typeof value.syncedAt === "string";
     case "error":
