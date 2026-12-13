@@ -283,6 +283,27 @@ export async function updateItem(
 }
 
 /**
+ * `DELETE /api/items/{id}`: remove one saved page (and its recipe) from the server.
+ *
+ * The server answers 204 without a body. Only the server copy is removed; the
+ * browser extension keeps its own copy (ADR 0012).
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404 if the item is not the user's or is already gone)
+ */
+export async function deleteItem(token: string, itemId: string): Promise<void> {
+  try {
+    await request(itemRoute(itemId), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
+}
+
+/**
  * `PUT /api/items/{id}/recipe`: save a recipe the user edited or wrote by hand.
  *
  * The server marks it "done" (confirmed) and protects it from re-extraction.
