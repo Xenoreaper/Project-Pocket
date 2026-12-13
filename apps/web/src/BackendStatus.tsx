@@ -58,7 +58,7 @@ export default function BackendStatus() {
       {health.status === "error" && (
         <>
           <p className="error">Could not reach the backend: {health.message}</p>
-          <button type="button" onClick={retry}>
+          <button type="button" className="btn-secondary" onClick={retry}>
             Retry
           </button>
         </>

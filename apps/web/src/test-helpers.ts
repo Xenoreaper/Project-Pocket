@@ -71,3 +71,37 @@ export function makeItem(overrides: Partial<SyncedItem> = {}): SyncedItem {
 export function headerOf(init: RequestInit | undefined, name: string): string | null {
   return new Headers(init?.headers).get(name);
 }
+
+/**
+ * Replace the browser APIs that a download needs.
+ *
+ * jsdom has no object URLs and does not navigate on a link click, so tests
+ * capture the suggested file names instead of saving anything.
+ *
+ * @returns the list the file names are pushed to
+ */
+export function stubDownloads(): string[] {
+  Object.defineProperty(URL, "createObjectURL", {
+    value: vi.fn(() => "blob:fake"),
+    configurable: true,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+  const savedNames: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    savedNames.push(this.download);
+  });
+  return savedNames;
+}
+
+/** A file response with the headers the backend sets for a download. */
+export function fileResponse(filename: string, type: string, body: string): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": type,
+      "Content-Disposition": `attachment; filename="${filename}"`,
+    },
+  });
+}

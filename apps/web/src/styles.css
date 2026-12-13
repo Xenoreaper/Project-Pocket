@@ -1,6 +1,26 @@
-/* Global styles for the Pocket web app.
-   Mobile-first: the layout is one column and grows to two cards on wider
-   screens. Colors mirror the extension popup so both feel like one product. */
+/*
+ * Global styles for the Pocket web app.
+ * Mobile-first: the layout is one column and grows to two cards on wider screens.
+ *
+ * Design tokens. Every colour of the app comes from here; change a value once and
+ * the whole app follows. Contrast ratios (WCAG 2.x, measured with the relative-
+ * luminance formula) against bg / surface / surface-raised. AA needs 4.5:1 for body
+ * text and 3:1 for large text and the borders of controls.
+ *
+ *   token             value    bg     surface  raised
+ *   --text            #f4f4fa  17.8   15.7     13.3
+ *   --muted           #b8b8cc  10.0    8.8      7.5   (metadata, hints)
+ *   --accent          #a99dff   8.3    7.3      6.2   (links, outlines, fills)
+ *   --danger          #ff8f9c   9.0    7.9      6.7
+ *   --warn            #f5c542  12.0   10.6      9.0
+ *   --ok              #66dd9a  11.5   10.2      8.6
+ *   --border          #7c7ca0   4.9    4.3      3.7   (control borders, >= 3:1)
+ *   --accent-contrast #14111f on --accent: 7.9 (button label on a filled button)
+ *   --accent-contrast on --accent-hover (#c0b7ff): 10.1; on --danger: 8.6
+ *   --muted on --surface-raised: 7.5 (label of a disabled button)
+ *
+ * --border-subtle is only for the quiet outline of cards (decoration, no meaning).
+ */
 :root {
   color-scheme: dark;
   font-family:
@@ -8,16 +28,21 @@
     -apple-system,
     "Segoe UI",
     sans-serif;
-  --bg: #0f0f13;
-  --surface: #1a1a24;
-  --surface-soft: #22222e;
-  --accent: #7c6af7;
-  --accent-soft: rgba(124, 106, 247, 0.16);
-  --text: #e8e8f0;
-  --muted: #9a9aae;
-  --ok: #58d68d;
-  --error: #ff7b8a;
+  --bg: #0c0c12;
+  --surface: #1a1a26;
+  --surface-raised: #27273a;
+  --border: #7c7ca0;
+  --border-subtle: #3a3a52;
+  --text: #f4f4fa;
+  --muted: #b8b8cc;
+  --accent: #a99dff;
+  --accent-hover: #c0b7ff;
+  --accent-contrast: #14111f;
+  --accent-soft: rgba(169, 157, 255, 0.14);
+  --danger: #ff8f9c;
   --warn: #f5c542;
+  --ok: #66dd9a;
+  --info: #7cbcff;
 }
 
 * {
@@ -68,21 +93,40 @@ main {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* A card is clearly lighter than the page and has a quiet outline. */
 .card {
   padding: 20px;
-  border: 1px solid var(--surface-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: 14px;
   background: var(--surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
 .card h2 {
   margin: 0 0 12px;
-  font-size: 16px;
+  font-size: 18px;
+}
+
+/* Links are underlined and in the accent colour, so they cannot be mistaken for text. */
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 .muted {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -93,27 +137,81 @@ main {
 
 .error {
   margin: 0 0 12px;
-  color: var(--error);
+  color: var(--danger);
 }
 
+/*
+ * Buttons. Every button carries one variant class:
+ *   .btn-primary    filled accent: the main action of a view (Edit, Save, Log in, Send to Mealie)
+ *   .btn-secondary  outlined: everything else (Back, Cancel, downloads, Details, Retry)
+ *   .btn-danger     filled red: destructive actions (discarding an edit)
+ * The shared rules sit on `button` itself so a button without a class still looks like one.
+ */
 button {
+  min-height: 40px; /* a comfortable touch target on a phone */
   padding: 8px 16px;
-  border: 0;
+  border: 2px solid var(--accent);
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--surface-raised);
+  color: var(--accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
-button:hover {
-  filter: brightness(1.1);
+button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-hover);
 }
 
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--accent);
+}
+
+.btn-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--accent-contrast);
+}
+
+/* The fill is already strong, so hovering only turns the border white. */
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--text);
+}
+
+/* Keyboard focus: a ring that contrasts with both the page and the filled buttons. */
 button:focus-visible {
-  outline: 2px solid var(--text);
+  outline: 3px solid var(--text);
   outline-offset: 2px;
+}
+
+button:disabled {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* Users who ask their system for less motion get no transitions. */
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
 }
 
 .chips {
@@ -128,6 +226,7 @@ button:focus-visible {
 .chips li {
   padding: 4px 12px;
   border: 1px solid var(--accent);
+  color: var(--text);
   border-radius: 999px;
   font-size: 13px;
 }
@@ -135,7 +234,7 @@ button:focus-visible {
 footer {
   margin-top: 32px;
   padding-top: 16px;
-  border-top: 1px solid var(--surface-soft);
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* Login form: labels above full-width fields, big enough for thumbs. */
@@ -146,8 +245,16 @@ footer {
 label {
   display: block;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
+}
+
+/* Form fields get the same visible focus ring as buttons. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 input,
@@ -156,22 +263,12 @@ textarea {
   width: 100%;
   margin-top: 4px;
   padding: 10px 12px;
-  border: 1px solid var(--surface-soft);
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
   font: inherit; /* 16px+ also stops iOS from zooming into the field */
   font-size: 16px;
-}
-
-button.secondary {
-  border: 1px solid var(--accent);
-  background: transparent;
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* The list of synced pages. */
@@ -189,8 +286,13 @@ button:disabled {
   overflow-wrap: anywhere; /* long titles and URLs must not widen the page */
 }
 
-.item a {
+/* Card titles that are links stay readable but keep the underline of a link. */
+.item h3 a {
   color: var(--text);
+}
+
+.item h3 a:hover {
+  color: var(--accent-hover);
 }
 
 .item p {
@@ -202,7 +304,7 @@ button:disabled {
 }
 
 .chips li.tag {
-  border-color: var(--surface-soft);
+  border-color: var(--border);
   color: var(--muted);
 }
 
@@ -224,10 +326,11 @@ button:disabled {
 .actions button {
   padding: 6px 12px;
   font-size: 14px;
+  min-height: 36px;
 }
 
 /* Feedback below the buttons; the card already spaces its paragraphs. */
-.item .actions + p {
+.export-actions > p {
   margin-top: 8px;
   margin-bottom: 0;
   font-size: 14px;
@@ -257,8 +360,26 @@ button:disabled {
   margin: 0 0 8px;
 }
 
+/* Section headings (Ingredients, Steps, Note): bold, accent colour, a rule below. */
 .detail h4 {
-  margin: 16px 0 8px;
+  margin: 20px 0 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--accent);
+  font-size: 17px;
+}
+
+/* Buttons that sit in a card next to text get some air above them. */
+.detail .card > button,
+.detail .card [role="alertdialog"] button {
+  margin-top: 8px;
+}
+
+/* Export buttons below the recipe in the detail view. */
+.recipe + .export-actions {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .note {
@@ -281,7 +402,7 @@ button:disabled {
 }
 
 .facts dt {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -334,7 +455,7 @@ select {
   width: 100%;
   margin-top: 4px;
   padding: 10px 12px;
-  border: 1px solid var(--surface-soft);
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
@@ -358,8 +479,8 @@ select {
 }
 
 .status-red {
-  color: var(--error);
-  background: rgba(255, 123, 138, 0.12);
+  color: var(--danger);
+  background: rgba(255, 143, 156, 0.12);
 }
 
 .status-yellow {
@@ -369,18 +490,18 @@ select {
 
 .status-grey {
   color: var(--muted);
-  background: rgba(154, 154, 174, 0.12);
+  background: rgba(184, 184, 204, 0.12);
 }
 
 /* Blue: the server is still extracting this page in the background. */
 .status-blue {
-  color: #6cb4ff;
-  background: rgba(108, 180, 255, 0.12);
+  color: var(--info);
+  background: rgba(124, 188, 255, 0.12);
 }
 
 .status-green {
   color: var(--ok);
-  background: rgba(88, 214, 141, 0.1);
+  background: rgba(102, 221, 154, 0.1);
 }
 
 /*
@@ -411,13 +532,13 @@ select {
 }
 
 .status-detail {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .status-source {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 

@@ -213,10 +213,10 @@ export default function ItemEditor({
         </p>
       )}
       <div className="edit-actions">
-        <button type="submit" disabled={saving}>
+        <button type="submit" className="btn-primary" disabled={saving}>
           {saving ? "Saving…" : "Save"}
         </button>
-        <button type="button" className="secondary" onClick={onCancel} disabled={saving}>
+        <button type="button" className="btn-secondary" onClick={onCancel} disabled={saving}>
           Cancel
         </button>
       </div>

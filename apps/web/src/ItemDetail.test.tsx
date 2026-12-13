@@ -5,12 +5,19 @@
  * `fetch`, so nothing touches the network.
  */
 import type { Recipe } from "@project-pocket/shared/api";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { formatDuration } from "./itemFormat";
 import { PAGE_SIZE } from "./ItemList";
-import { headerOf, installFetch, json, makeItem } from "./test-helpers";
+import {
+  fileResponse,
+  headerOf,
+  installFetch,
+  json,
+  makeItem,
+  stubDownloads,
+} from "./test-helpers";
 
 /** A complete recipe; tests override single fields. */
 function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
@@ -354,5 +361,106 @@ describe("extraction state in the detail view (no badge since #50)", () => {
     await openDetails(() => json({ detail: "boom" }, 500));
     await screen.findByRole("alert");
     expect(document.querySelector(".status-badge")).toBeNull();
+  });
+});
+
+describe("export actions in the detail view", () => {
+  /** Edit is the main action (filled), Back is secondary (outlined). */
+  it("uses the primary variant for Edit and the secondary one for Back", async () => {
+    await openDetails(() => json({ status: "ok", recipe: makeRecipe(), error: null }));
+
+    expect(await screen.findByRole("button", { name: "Edit" })).toHaveClass("btn-primary");
+    expect(screen.getByRole("button", { name: "Back to the list" })).toHaveClass("btn-secondary");
+  });
+
+  /** The same buttons as in the list, now under the recipe. */
+  it.each(["ok", "done"])("offers all three exports for a %s recipe", async (status) => {
+    await openDetails(() => json({ status, recipe: makeRecipe(), error: null }));
+
+    expect(await screen.findByRole("button", { name: "Mealie JSON" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "CSV" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Send to Mealie" })).toBeVisible();
+  });
+
+  /** No recipe means nothing to export (the backend would answer 409). */
+  it.each([
+    ["pending", null],
+    ["failed", "No recipe."],
+    ["not_applicable", null],
+  ])("hides the exports for a %s item", async (status, error) => {
+    await openDetails(() => json({ status, recipe: null, error }));
+
+    // Wait until the recipe request is answered, then check that nothing is offered.
+    await waitFor(() => expect(screen.queryByText("Loading the recipe…")).toBeNull());
+    expect(screen.queryByRole("button", { name: "CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send to Mealie" })).toBeNull();
+  });
+
+  /** Nor while loading or after a failed request. */
+  it("hides the exports after a request error", async () => {
+    await openDetails(() => json({ detail: "boom" }, 500));
+
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "Mealie JSON" })).toBeNull();
+  });
+
+  /** The download goes through the API helper and reports success. */
+  it("downloads the CSV from the detail view", async () => {
+    const savedNames = stubDownloads();
+    const fetchMock = installFetch({
+      "GET /api/items": () => json({ items: [makeItem()], total: 1 }),
+      "GET /api/items/item-1/recipe": () =>
+        json({ status: "ok", recipe: makeRecipe(), error: null }),
+      "GET /api/items/item-1/export/csv": () => fileResponse("pasta.csv", "text/csv", "name\r\n"),
+    });
+    storePocketSession();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Pasta" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "CSV" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("CSV downloaded.");
+    expect(savedNames).toEqual(["pasta.csv"]);
+    const call = fetchMock.mock.calls.find(([url]) => url === "/api/items/item-1/export/csv");
+    expect(headerOf(call?.[1], "Authorization")).toBe("Bearer pkt_stored");
+  });
+
+  /** The push shows the slug, and a refusal shows the server's reason. */
+  it("sends the recipe to Mealie and shows errors", async () => {
+    let refuse = false;
+    installFetch({
+      "GET /api/items": () => json({ items: [makeItem()], total: 1 }),
+      "GET /api/items/item-1/recipe": () =>
+        json({ status: "ok", recipe: makeRecipe(), error: null }),
+      "POST /api/items/item-1/export/mealie": () =>
+        refuse ? json({ detail: "Mealie is not configured." }, 503) : json({ slug: "pasta" }),
+    });
+    storePocketSession();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Pasta" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send to Mealie" }));
+    expect(await screen.findByRole("status")).toHaveTextContent('Saved to Mealie as "pasta".');
+
+    refuse = true;
+    fireEvent.click(screen.getByRole("button", { name: "Send to Mealie" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Mealie is not configured.");
+  });
+
+  /** A 401 during an export ends the session like in the list. */
+  it("returns to the login when the export is refused", async () => {
+    installFetch({
+      "GET /api/items": () => json({ items: [makeItem()], total: 1 }),
+      "GET /api/items/item-1/recipe": () =>
+        json({ status: "ok", recipe: makeRecipe(), error: null }),
+      "GET /api/items/item-1/export/mealie": () => json({ detail: "Not authenticated" }, 401),
+    });
+    storePocketSession();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Pasta" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Mealie JSON" }));
+
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
   });
 });

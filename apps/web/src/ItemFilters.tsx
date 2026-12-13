@@ -63,7 +63,9 @@ export default function ItemFilters({ filters, facets, onChange }: ItemFiltersPr
             placeholder="Title, URL, note or tag"
           />
         </label>
-        <button type="submit">Search</button>
+        <button type="submit" className="btn-primary">
+          Search
+        </button>
       </form>
 
       <div className="filters-selects">
@@ -117,7 +119,7 @@ export default function ItemFilters({ filters, facets, onChange }: ItemFiltersPr
       {hasFilters(filters) && (
         <button
           type="button"
-          className="secondary"
+          className="btn-secondary"
           // Reset clears the filters but keeps the chosen sort order.
           onClick={() => onChange({ ...filters, q: "", category: "", tag: "" })}
         >

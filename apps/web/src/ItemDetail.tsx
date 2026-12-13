@@ -7,10 +7,12 @@
  * Only the recipe needs a request (`GET /api/items/{id}/recipe`); while that
  * loads, fails or finds nothing, the metadata stays visible. "Edit" opens the form
  * (`ItemEditor`) for the recipe, tags and note; a saved recipe counts as confirmed.
- * The status badge lives in the list (`ExtractionBadge`), not here.
+ * The status badge lives in the list (`ExtractionBadge`), not here. Below a loaded recipe the
+ * export buttons (`ExportActions`) are the same as in the list.
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
+import ExportActions from "./ExportActions";
 import ItemEditor from "./ItemEditor";
 import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
 import { AuthExpiredError, fetchRecipe, requestExtraction } from "./pocketApi";
@@ -206,7 +208,7 @@ export default function ItemDetail({
 
   return (
     <article className="detail">
-      <button type="button" className="secondary" onClick={onBack}>
+      <button type="button" className="btn-secondary" onClick={onBack}>
         Back to the list
       </button>
 
@@ -225,7 +227,7 @@ export default function ItemDetail({
           <p className="muted">The address of this page cannot be opened safely.</p>
         )}
         {canEdit && (
-          <button type="button" className="secondary" onClick={() => setEditing(true)}>
+          <button type="button" className="btn-primary" onClick={() => setEditing(true)}>
             Edit
           </button>
         )}
@@ -264,7 +266,7 @@ export default function ItemDetail({
             <p className="error" role="alert">
               {state.message}
             </p>
-            <button type="button" onClick={retry}>
+            <button type="button" className="btn-secondary" onClick={retry}>
               Retry
             </button>
           </>
@@ -272,7 +274,7 @@ export default function ItemDetail({
         {state.status === "none" && state.extraction === "pending" && (
           <>
             <p className="muted">The recipe is being extracted in the background.</p>
-            <button type="button" className="secondary" onClick={retry}>
+            <button type="button" className="btn-secondary" onClick={retry}>
               Check again
             </button>
           </>
@@ -292,16 +294,24 @@ export default function ItemDetail({
               <p className="muted">Reason: {state.reason}</p>
             )}
             {state.extraction === "failed" && (
-              <button type="button" className="secondary" onClick={() => extractAgain()}>
+              <button type="button" className="btn-secondary" onClick={() => extractAgain()}>
                 Try again
               </button>
             )}
           </>
         )}
         {state.status === "recipe" && <RecipeSection recipe={state.recipe} />}
+        {/* A loaded recipe has status "ok" or "done", so it can always be exported. */}
+        {state.status === "recipe" && (
+          <ExportActions item={item} getToken={getToken} onExpired={onExpired} />
+        )}
         {/* Re-extracting would replace the user's edit, so it needs a confirmation first. */}
         {state.status === "recipe" && state.extraction === "done" && !confirmingDiscard && (
-          <button type="button" className="secondary" onClick={() => setConfirmingDiscard(true)}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setConfirmingDiscard(true)}
+          >
             Extract again from the page
           </button>
         )}
@@ -311,10 +321,14 @@ export default function ItemDetail({
               This replaces your edited recipe with a fresh extraction from the saved page. Your
               changes to the recipe are lost.
             </p>
-            <button type="button" onClick={() => extractAgain(true)}>
+            <button type="button" className="btn-danger" onClick={() => extractAgain(true)}>
               Yes, discard my edit
             </button>{" "}
-            <button type="button" className="secondary" onClick={() => setConfirmingDiscard(false)}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setConfirmingDiscard(false)}
+            >
               Keep my edit
             </button>
           </div>

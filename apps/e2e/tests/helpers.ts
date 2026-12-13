@@ -148,17 +148,27 @@ export async function waitForExtraction(
 /** Log in through the real form and wait for the list view. */
 export async function loginViaUi(page: Page, user: TestUser): Promise<void> {
   await page.goto("/");
-  await page.getByLabel("Username").fill(user.username);
-  await page.getByLabel("Password").fill(user.password);
-  // Start listening for the login request before the click that sends it. Waiting
-  // for it makes a failure precise: "no request was sent" or "the server said 4xx"
-  // instead of only "the heading never appeared".
-  const loginResponse = page.waitForResponse((response) =>
-    response.url().endsWith("/api/auth/login"),
-  );
-  // `exact` keeps this from also matching a "Log in with Keycloak" button.
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
-  expect((await loginResponse).status(), "status of POST /api/auth/login").toBe(200);
+  // Wait until the start-up requests (auth config, service worker) are done. In CI,
+  // Firefox sometimes sent no login request at all: the form was filled and clicked
+  // while the app was still starting, and the typed values were lost (seen on PR #56).
+  await page.waitForLoadState("networkidle");
+  // `toPass` repeats the block until it succeeds or the time is up. One round fills
+  // the form, clicks and waits at most 10 s for the login request; if a start-up
+  // re-render swallowed the click, the next round simply tries again.
+  await expect(async () => {
+    await page.getByLabel("Username").fill(user.username);
+    await page.getByLabel("Password").fill(user.password);
+    // Start listening for the login request before the click that sends it. Waiting
+    // for it makes a failure precise: "no request was sent" or "the server said 4xx"
+    // instead of only "the heading never appeared".
+    const loginResponse = page.waitForResponse(
+      (response) => response.url().endsWith("/api/auth/login"),
+      { timeout: 10_000 },
+    );
+    // `exact` keeps this from also matching a "Log in with Keycloak" button.
+    await page.getByRole("button", { name: "Log in", exact: true }).click();
+    expect((await loginResponse).status(), "status of POST /api/auth/login").toBe(200);
+  }).toPass({ timeout: 40_000 });
   await expect(page.getByRole("heading", { name: "Your pocket" })).toBeVisible();
 }
 

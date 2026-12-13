@@ -138,8 +138,10 @@ export function ShoppingListBar({ selection, getToken, onExpired }: ShoppingList
   return (
     <section className="card shopping-bar" aria-label="Shopping list">
       <div className="actions">
+        {/* Primary action of the bar; the other buttons are secondary (#51 button variants). */}
         <button
           type="button"
+          className="btn-primary"
           disabled={ids.length === 0 || panel?.status === "loading"}
           onClick={() => void open()}
         >
@@ -148,7 +150,7 @@ export function ShoppingListBar({ selection, getToken, onExpired }: ShoppingList
         {/* Never disabled: it is also how the user closes the panel after unticking everything. */}
         <button
           type="button"
-          className="secondary"
+          className="btn-secondary"
           onClick={() => {
             selection.clear();
             setPanel(null);
@@ -187,12 +189,16 @@ export function ShoppingListBar({ selection, getToken, onExpired }: ShoppingList
               <div className="actions">
                 <button
                   type="button"
-                  className="secondary"
+                  className="btn-secondary"
                   onClick={() => void download(panel.ids)}
                 >
                   Download as Markdown
                 </button>
-                <button type="button" className="secondary" onClick={() => void copy(panel.ids)}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => void copy(panel.ids)}
+                >
                   Copy
                 </button>
               </div>

@@ -12,7 +12,8 @@ coding agent, following `AGENTS.md`.
 
 - **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
   awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
-  list (#14) in progress; M6 started (Playwright E2E #15 built, waiting for review).
+  list (#14) done; M6 started (Playwright E2E #15 built, waiting for review; contrast and buttons
+  #51 built).
 - **Works (tested by the humans 2026-12-13, Chromium + Firefox + phone):** saving and automatic
   sync; Keycloak login in Firefox without a per-install origin; background extraction with status
   badges, "Try again" and backfill of old items; editing recipes, tags and note with protection of
@@ -20,7 +21,9 @@ coding agent, following `AGENTS.md`.
 - **Status badge (#50):** the full status badge lives in the list (web app), not the detail view.
   `GET /api/items` carries a small summary per item (`recipeSource`, `recipeProblems`,
   `extractionError`). The list layout still needs a real-browser and phone-width check.
-- **Next:** check the updated badges in a browser, clearer contrast and buttons (#51), shopping list
+- **Contrast and buttons (#51):** done in code (tokens, button variants, exports also in the detail
+  view); the visual check in both browsers and at phone width is open.
+- **Next:** check the updated badges and the new look in a browser, shopping list
   (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
   against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
@@ -29,6 +32,55 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
+
+- Why: test-phase feedback: everything had the same colour, "Edit" looked like a plain box, and the
+  export buttons existed only in the list.
+- Design tokens in `apps/web/src/styles.css` (`--bg`, `--surface`, `--surface-raised`, `--border`,
+  `--text`, `--muted`, `--accent`, `--accent-contrast`, `--danger`, `--warn`, `--ok`, `--info`). The
+  measured contrast ratios sit in a comment next to them: text 15.7:1 and muted text 8.8:1 on the
+  card surface, accent 7.3:1, control borders 4.3:1 (>= 3:1), button label on accent 7.9:1.
+  The accent is now a light violet with dark label text (the old white-on-violet was too weak).
+- Buttons: classes `.btn-primary` (filled: Edit, Save, Search, Log in, Send to Mealie),
+  `.btn-secondary` (outlined: Back, Cancel, Details, downloads, Retry, Try again, ...), `.btn-danger`
+  (filled red: "Yes, discard my edit"), with hover, `:focus-visible` ring, disabled state and
+  `prefers-reduced-motion`. Replaces the old `.secondary` class. Links are underlined accent colour;
+  cards have a lighter surface, outline and shadow; section headings in the detail view (`h4`) are
+  larger, accent coloured with a rule.
+- New `ExportActions.tsx` (+ `canExportItem`) owns the three export buttons and their feedback;
+  `ItemList.tsx` (its export state and handler were removed) and `ItemDetail.tsx` (below the recipe,
+  shown whenever a recipe is loaded, i.e. status ok/done) both use it. Behaviour change: the busy
+  state is now per card, so exports of two different cards may run at the same time; before, all
+  cards waited for one.
+- Tests: `ExportActions.test.tsx` (component, variants, errors, busy, 401), detail view tests
+  (visible for ok/done, hidden otherwise, download, push, errors, 401, variant classes).
+- Verified: `make verify` and `make build` green. **Not verified:** the look in a real browser
+  (Chrome, Firefox), at phone width and keyboard focus rings. #14 (shopping list) also edits
+  `ItemList.tsx` and `styles.css`: expect a merge conflict.
+- Next: the humans' visual check; then #14, #15, #16.
+
+### 2026-12-13: Shopping list from several recipes (#14, M5)
+
+- New workspace package `apps/e2e` (`@playwright/test` 1.66.0, approved by the humans) with 9
+  tests, run in Chromium and Firefox (18 runs): login errors, login, session after reload, logout;
+  list with badges; search, category and tag filters with reset; detail view with recipe; editing a
+  recipe (Confirmed badge, survives a reload); Mealie JSON and CSV downloads with the recipe name.
+- Pages are uploaded through the real `POST /api/items` (the extension cannot be driven by
+  Playwright), the real background worker extracts them, every test uses its own random user.
+- `make e2e` (`docker/e2e/run.sh`): throwaway Compose project `pocket-e2e` (ports 18100/13100),
+  Playwright from the official image `mcr.microsoft.com/playwright:v1.66.0-noble` (Compose service
+  `e2e`, same version as the package), full cleanup with a `trap`. New CI job `e2e` that uploads the
+  HTML report when it fails. Decision and alternatives: ADR 0010.
+- Found while building it: Chromium and Firefox in the Playwright container refuse to connect to
+  the one-word host name `web` (Node and curl resolve it). The `web` service therefore has the extra
+  network alias `web.pocket.test`; the tests use it.
+- Not done: extension E2E (needs a headed Chromium with the built extension; context menu cannot
+  be clicked anyway), mobile viewport tests.
+- Verified: `make e2e` 18 passed in about 12 s of test time (33 s in total, warm cache) and left no
+  containers or volumes behind. `make verify` green (277 backend tests, TS coverage limits, both extension builds, lint, format). The CI job itself has not run
+  yet (unverified until the pull request is open).
+- Next: humans check the CI job on the pull request; extension smoke test if wanted.
 
 ### 2026-12-13: End-to-end tests with Playwright (#15, M6)
 
