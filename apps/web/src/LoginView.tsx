@@ -6,7 +6,7 @@
  * parent (`App`) keeps the session.
  */
 import type { AuthConfig } from "@project-pocket/shared/api";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { startKeycloakLogin } from "./oidc";
 import { fetchAuthConfig, loginWithPassword } from "./pocketApi";
 import type { PocketSession } from "./session";
@@ -27,6 +27,7 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const usernameInput = useRef<HTMLInputElement>(null);
 
   // Ask the server once which login options it offers. If this fails the
   // password form still works; only the Keycloak button stays hidden.
@@ -59,6 +60,8 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Login failed.");
       setBusy(false);
+      // Back to the first field so the user can correct it right away.
+      usernameInput.current?.focus();
     }
   }
 
@@ -88,10 +91,14 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
           Username
           <input
             type="text"
+            ref={usernameInput}
             name="username"
             autoComplete="username"
             autoCapitalize="none"
             required
+            // The server does not say which of the two is wrong, so both are marked.
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "login-error" : undefined}
             value={username}
             onChange={(event) => setUsername(event.target.value)}
           />
@@ -103,12 +110,14 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
             name="password"
             autoComplete="current-password"
             required
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "login-error" : undefined}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
         {error && (
-          <p className="error" role="alert">
+          <p id="login-error" className="error" role="alert">
             {error}
           </p>
         )}
