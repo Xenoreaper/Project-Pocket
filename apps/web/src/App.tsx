@@ -35,6 +35,9 @@ export default function App({ navigate }: AppProps) {
   const [openItem, setOpenItem] = useState<SyncedItem | null>(null);
   const [listOffset, setListOffset] = useState(0);
   const [filters, setFilters] = useState<ItemQuery>(DEFAULT_QUERY);
+  // The item whose detail view was just closed; the list focuses its Details button
+  // (keyboard users would otherwise start again at the top of the page).
+  const [returnFocusId, setReturnFocusId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // True while we finish a Keycloak login after the redirect back.
   const [finishing, setFinishing] = useState(() => isLoginCallback(window.location.search));
@@ -91,6 +94,7 @@ export default function App({ navigate }: AppProps) {
       if (sessionRef.current) void endSession(sessionRef.current);
       updateSession(null);
       setOpenItem(null);
+      setReturnFocusId(null);
       setListOffset(0);
       setFilters(DEFAULT_QUERY);
       setNotice(message);
@@ -109,6 +113,7 @@ export default function App({ navigate }: AppProps) {
     const ending = sessionRef.current;
     updateSession(null);
     setOpenItem(null);
+    setReturnFocusId(null);
     setListOffset(0);
     setFilters(DEFAULT_QUERY);
     setNotice(null);
@@ -117,6 +122,11 @@ export default function App({ navigate }: AppProps) {
 
   return (
     <div className="page">
+      {/* Keyboard users jump past the header with their first Tab (WCAG 2.4.1). It is
+          invisible until it has focus (see `.skip-link` in styles.css). */}
+      <a className="skip-link" href="#main">
+        Skip to the content
+      </a>
       <header className="topbar">
         <div>
           <p className="eyebrow">Project Pocket</p>
@@ -129,8 +139,13 @@ export default function App({ navigate }: AppProps) {
         )}
       </header>
 
-      <main>
-        {finishing && <p className="muted">Finishing the Keycloak login…</p>}
+      {/* tabIndex -1 lets the skip link move focus here without adding a Tab stop. */}
+      <main id="main" tabIndex={-1}>
+        {finishing && (
+          <p className="muted" role="status">
+            Finishing the Keycloak login…
+          </p>
+        )}
         {!finishing && !session && (
           <>
             <LoginView
@@ -149,7 +164,11 @@ export default function App({ navigate }: AppProps) {
             item={openItem}
             getToken={getToken}
             onExpired={expire}
-            onBack={() => setOpenItem(null)}
+            onBack={() => {
+              // Remember the item so the list can put focus back on its Details button.
+              setReturnFocusId(openItem.id);
+              setOpenItem(null);
+            }}
           />
         )}
         {!finishing && session && !openItem && (
@@ -160,6 +179,7 @@ export default function App({ navigate }: AppProps) {
             filters={filters}
             onFiltersChange={changeFilters}
             onOffsetChange={setListOffset}
+            focusItemId={returnFocusId}
             onOpen={setOpenItem}
           />
         )}
