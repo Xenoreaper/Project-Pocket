@@ -67,8 +67,8 @@ pocket.
       on the home server yet)
 - [x] Integration test against a throwaway Docker stack, with Keycloak and LDAP
       (`make integration-test`)
-- [x] Extension connection settings with local, Keycloak and LDAP login (Keycloak in Chromium and
-      password login in Firefox against the home server; Keycloak in Firefox deferred)
+- [x] Extension connection settings with local, Keycloak and LDAP login (tested in Chromium and
+      Firefox against the home server; Firefox Keycloak login confirmed 2026-12-13, #5, #41)
 - [x] Extension sync button with retry and conflict handling (no data loss offline) (tested in
       Chromium and Firefox against the home server)
 - [x] Web app login (local, Keycloak and LDAP) and item list (#3, PR #28)
@@ -96,11 +96,11 @@ Goal: script-based extraction first, LLM only as a validated fallback.
 - [x] Extraction plugin interface per project type (#6, PR #29)
 - [~] Recipe plugin: schema.org JSON-LD done (#6); `recipe-scrapers` and HTML heuristics open
 - [x] Pydantic validation of extracted recipes (#6)
-- [ ] LLM provider interface implementation (at least one provider) behind a config flag
+- [x] LLM provider interface implementation (OpenAI-compatible provider) behind a config flag (#7)
 - [ ] Tests with saved HTML fixtures; LLM mocked, no network
 - [x] Background extraction: upload answers at once, an in-process worker extracts, retries for
-      failed LLM requests, backfill, `POST /api/items/{id}/extract` (#43, ADR 0008; manual server
-      check open)
+      failed LLM requests, backfill, `POST /api/items/{id}/extract` (#43, ADR 0008; tested on the
+      home server 2026-12-13)
 
 **Acceptance criteria:**
 
@@ -114,14 +114,14 @@ Goal: script-based extraction first, LLM only as a validated fallback.
 
 Goal: the web app becomes the mobile-friendly pocket UI for browsing and editing recipes.
 
-- [ ] Category/tag filters, search, sorting
-- [ ] Item detail view (recipe ingredients/instructions)
-- [ ] Extraction status badge in list and detail view (#42; manual browser check open)
-- [ ] Edit extracted recipes (implemented, manual browser check open): form in the detail view, saved recipe is "done" (confirmed) and
+- [x] Category/tag filters, search, sorting (#8)
+- [x] Item detail view (recipe ingredients/instructions) (#9)
+- [x] Extraction status badge (#42; tested 2026-12-13; moved fully into the list in #50)
+- [x] Edit extracted recipes: form in the detail view, saved recipe is "done" (confirmed) and
       protected from uploads, worker and re-extraction; create a recipe by hand for a failed page
-      (#10, ADR 0009; manual browser check open; builds on #43)
-- [ ] Manual tags and notes (implemented; #10, same form)
-- [ ] Responsive/mobile check, PWA install test
+      (#10, ADR 0009; tested 2026-12-13)
+- [x] Manual tags and notes (#10, same form)
+- [x] Responsive/mobile check, PWA install test (#11, real phone, 2026-12-13)
 
 **Acceptance criteria:**
 
