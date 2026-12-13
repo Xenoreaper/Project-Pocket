@@ -669,6 +669,32 @@ def update_item(
     return _to_response(item)
 
 
+@router.delete(
+    "/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete one page",
+)
+def delete_item(item_id: str, user: CurrentUser, session: SessionDep) -> Response:
+    """
+    Delete one of the user's items for good (issue #19).
+
+    The extension calls this at its next sync after the user deleted a synced page.
+    The rule is simple: the delete wins, even if the item was edited on the server in
+    the meantime (status "done", tags or note changed in the web app). The user
+    deleted the page on purpose, and the item has no other copy to protect.
+
+    The extension treats 404 as "already gone", so deleting twice is harmless.
+
+    Raises:
+        HTTPException: 404 if the item does not exist or belongs to someone else.
+    """
+    item = _owned_item(session, user.id, item_id)
+    session.delete(item)
+    session.commit()
+    # 204 has no body; returning a bare Response keeps FastAPI from adding "null".
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.put(
     "/{item_id}/recipe",
     response_model=RecipeResponse,

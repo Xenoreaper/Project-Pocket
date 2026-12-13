@@ -74,6 +74,9 @@ pocket.
 - [x] Web app login (local, Keycloak and LDAP) and item list (#3, PR #28)
 - [x] Automatic sync after saving and every 15 minutes, setting "Sync automatically" (#18; browser
       check by the humans pending)
+- [x] Deleting a synced page deletes its server copy at the next sync: `DELETE /api/items/{id}`,
+      tombstones for offline deletes, ADR 0012 (#19; browser check by the humans pending). A
+      "Delete" button in the web app is a follow-up (not done).
 - [x] M2 documentation: ADR 0006 for accounts and sync, `ARCHITECTURE.md` updated (#4)
 
 **Acceptance criteria:**
@@ -206,6 +209,8 @@ action"; saving must still work offline and without an account.
 ### Delete synced pages on the server
 
 **Title:** `feat: delete a synced page on the server too`
+
+**Status:** built, see ADR 0012 (#19); browser check by the humans pending.
 
 **Description:** Deleting a page in the extension keeps its server copy (M2). Users should be able
 to delete it on the server as well.

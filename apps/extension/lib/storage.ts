@@ -7,6 +7,8 @@
  *
  *   pocket:v1:page:<uuid>       → SavedPage
  *   pocket:v1:category:<uuid>   → CategoryDefinition (custom categories only)
+ *   pocket:v1:deleted:<uuid>    → DeletedPage (a "tombstone": a synced page the
+ *                                 user deleted, waiting for the server delete)
  *
  * Why per-record keys instead of one big array?
  * - Saving/editing one page writes one small record, not the whole pocket.
@@ -41,6 +43,9 @@ export const PAGE_KEY_PREFIX = "pocket:v1:page:";
 
 /** Prefix for custom-category records. Built-ins are never stored. */
 export const CATEGORY_KEY_PREFIX = "pocket:v1:category:";
+
+/** Prefix for tombstones (deleted synced pages; see `deletePage`). */
+export const DELETED_KEY_PREFIX = "pocket:v1:deleted:";
 
 /** Maximum serialised size of one page. Keeps quota usage predictable. */
 export const MAX_STORED_PAGE_BYTES = 200_000;
@@ -195,6 +200,11 @@ function pageKey(id: string): string {
   return `${PAGE_KEY_PREFIX}${id}`;
 }
 
+/** Return the storage key for the tombstone of a deleted page. */
+function deletedKey(id: string): string {
+  return `${DELETED_KEY_PREFIX}${id}`;
+}
+
 /** Return the storage key for a custom category id. */
 function categoryKey(id: CategoryId): string {
   return `${CATEGORY_KEY_PREFIX}${id}`;
@@ -337,7 +347,9 @@ export function nextUpdatedAt(previous: string): string {
  * (`error`, retried on every sync anyway) keep their state.
  */
 export function afterEdit(sync: SyncState): SyncState {
-  return sync.status === "synced" ? { status: "pending" } : sync;
+  // `serverId` stays: if the user deletes the page before the next sync, the
+  // server copy must still be found (see `deletePage`).
+  return sync.status === "synced" ? { status: "pending", serverId: sync.serverId } : sync;
 }
 
 /** Whether the next sync should upload this page. */
@@ -376,8 +388,10 @@ export async function setSyncState(
  * Called when the connection ends: a "synced" state belongs to the server it
  * was uploaded to, and the next login may be another server or account.
  * Uploading again is harmless, because the server merges pages by URL.
+ * Pending deletions (tombstones) are dropped too: they were meant for that server.
  */
 export async function resetSyncStates(): Promise<void> {
+  await clearTombstones();
   const changed = (await getPages())
     .filter((page) => page.sync.status !== "local")
     .map((page) => ({ ...page, sync: { status: "local" } as SyncState }));
@@ -490,7 +504,89 @@ export async function updatePage(id: string, patch: PageUpdate): Promise<SavedPa
 }
 
 /**
+ * A page the user deleted locally although a copy exists on the server.
+ *
+ * It is the small remainder that lets the next sync send `DELETE` to the server
+ * (issue #19): the page itself is gone, but without this record the extension
+ * would forget that the server still has a copy.
+ */
+export interface DeletedPage {
+  /** The local page id (used as the storage key). */
+  id: string;
+  /** The ID of the item on the server; what `DELETE /api/items/{id}` needs. */
+  serverId: string;
+  /** The page URL, only for readable logs and tests. */
+  url: string;
+  /** When the user deleted it (ISO-8601 UTC). */
+  deletedAt: string;
+}
+
+/** Type guard for a tombstone read back from storage (untrusted). */
+export function isDeletedPage(value: unknown): value is DeletedPage {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.id === "string" &&
+    typeof record.serverId === "string" &&
+    typeof record.url === "string" &&
+    typeof record.deletedAt === "string"
+  );
+}
+
+/** The server ID of a page's copy, if it has one (synced, or edited since). */
+export function serverIdOf(page: SavedPage): string | undefined {
+  return page.sync.status === "synced" || page.sync.status === "pending"
+    ? page.sync.serverId
+    : undefined;
+}
+
+/** All tombstones, oldest first. Invalid records are skipped. */
+export async function getTombstones(): Promise<DeletedPage[]> {
+  const all = await getAllStorage();
+  return Object.entries(all)
+    .filter(([key]) => key.startsWith(DELETED_KEY_PREFIX))
+    .flatMap(([, value]) => (isDeletedPage(value) ? [value] : []))
+    .sort((left, right) => left.deletedAt.localeCompare(right.deletedAt));
+}
+
+/** Forget one tombstone, after the server confirmed the deletion (or had none). */
+export async function removeTombstone(id: string): Promise<void> {
+  try {
+    await browser.storage.local.remove(deletedKey(id));
+  } catch (error) {
+    throw new StorageError("Could not update the pending deletions.", { cause: error });
+  }
+}
+
+/**
+ * Forget all tombstones.
+ *
+ * Called when the connection ends, for the same reason sync states are reset:
+ * the next login may be another server or account, and a stored server ID
+ * means nothing there.
+ */
+export async function clearTombstones(): Promise<void> {
+  const keys = Object.keys(await getAllStorage()).filter((key) =>
+    key.startsWith(DELETED_KEY_PREFIX),
+  );
+  if (keys.length === 0) {
+    return;
+  }
+  try {
+    await browser.storage.local.remove(keys);
+  } catch (error) {
+    throw new StorageError("Could not clear the pending deletions.", { cause: error });
+  }
+}
+
+/**
  * Delete a page permanently.
+ *
+ * A page that has a copy on the server (it was synced) leaves a tombstone, so
+ * the next sync deletes the copy too. A page that never reached the server is
+ * simply removed. The tombstone is written FIRST: if the browser stops between
+ * the two writes, the page is still there and the user can delete it again,
+ * which is better than losing track of the server copy.
  *
  * @returns `true` if a page was removed, `false` if the id was already gone
  */
@@ -501,6 +597,16 @@ export async function deletePage(id: string): Promise<boolean> {
   }
 
   try {
+    const serverId = serverIdOf(existing);
+    if (serverId !== undefined) {
+      const tombstone: DeletedPage = {
+        id,
+        serverId,
+        url: existing.url,
+        deletedAt: new Date().toISOString(),
+      };
+      await browser.storage.local.set({ [deletedKey(id)]: tombstone });
+    }
     await browser.storage.local.remove(pageKey(id));
   } catch (error) {
     throw new StorageError("Could not delete the page from local storage.", { cause: error });

@@ -40,8 +40,8 @@ The user clicks "Sync now"; the background worker uploads each unsynced page wit
 accepts an upload only if its `updatedAt` is newer. Consequences: a stopped sync loses nothing, a
 retry is harmless, two browsers cannot create duplicates. A page edited during its upload stays
 unsynced (`setSyncState` compares `updatedAt`, which therefore always increases). Logging out resets
-all pages to "not synced", because the next login may be another server or account. Deletions are
-not synced yet (backlog).
+all pages to "not synced", because the next login may be another server or account. Deletions were
+not synced at first; they are since #19 (see ADR 0012: `DELETE /api/items/{id}` and tombstones).
 
 **Addendum 2026-12-08 (#18): automatic sync.** Sync is no longer only a button. While connected and
 with the setting "Sync automatically" on (default on), the background worker starts `runSync()`
@@ -82,7 +82,7 @@ test fails if the backend drifts from it, a Vitest test fails if the TypeScript 
   escaped `*` as a wildcard (found by the integration test).
 - Newest-edit-wins uses the clients' clocks; two devices with wrong clocks could overwrite each
   other's newer edit.
-- A deleted page stays on the server until deletion sync exists.
+- A deleted page stays on the server until the next sync sends its deletion (ADR 0012).
 - The browser extension needs an extra permission (`identity`) and one host permission per server
   address, requested at connect time; Firefox gives every installation its own origin, which must
   be allowed in Keycloak by hand.

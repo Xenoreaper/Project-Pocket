@@ -105,6 +105,8 @@ describe("isSyncState", () => {
     const states: SyncState[] = [
       { status: "local" },
       { status: "pending" },
+      // A synced page that was edited keeps the ID of its server copy (#19).
+      { status: "pending", serverId: "server-1" },
       { status: "synced", serverId: "server-1", syncedAt: "2026-10-22T11:00:00.000Z" },
       { status: "error", message: "network unavailable" },
     ];
@@ -117,6 +119,7 @@ describe("isSyncState", () => {
   it("rejects incomplete variants", () => {
     expect(isSyncState({ status: "synced" })).toBe(false);
     expect(isSyncState({ status: "error" })).toBe(false);
+    expect(isSyncState({ status: "pending", serverId: 5 })).toBe(false);
     expect(isSyncState({})).toBe(false);
   });
 });

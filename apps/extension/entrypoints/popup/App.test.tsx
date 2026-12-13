@@ -526,7 +526,7 @@ describe("popup sync", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/could not be reached/);
   });
 
-  it("warns that deleting a synced page keeps it on the server", async () => {
+  it("says that deleting a synced page also deletes it on the server", async () => {
     await connect();
     const page = await seedPage();
     await setSyncState(
@@ -539,7 +539,18 @@ describe("popup sync", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/stays on the server/));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/also be deleted on the server/));
+  });
+
+  it("does not mention the server for a page that was never synced", async () => {
+    await connect();
+    await seedPage();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.not.stringMatching(/server/));
   });
 });
 

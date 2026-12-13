@@ -26,6 +26,7 @@
       "get"
     ],
     "/api/items/{item_id}": [
+      "delete",
       "patch"
     ],
     "/api/items/{item_id}/export/csv": [
