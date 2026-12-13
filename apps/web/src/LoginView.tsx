@@ -112,7 +112,7 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
             {error}
           </p>
         )}
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="btn-primary" disabled={busy}>
           Log in
         </button>
       </form>
@@ -121,7 +121,7 @@ export default function LoginView({ notice, onLoggedIn, navigate }: LoginViewPro
           <p className="muted">or</p>
           <button
             type="button"
-            className="secondary"
+            className="btn-secondary"
             disabled={busy}
             onClick={() => void keycloak()}
           >

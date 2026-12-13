@@ -150,6 +150,9 @@ Goal: get data out of the pocket.
 
 ## M6 — Polish & course deliverables
 
+- [~] Web app visual polish (#51): design tokens with measured WCAG AA contrast, button variants,
+  cards and headings, export buttons in the detail view (done in code; awaits the humans' visual
+  check in both browsers and at phone width)
 - [ ] End-to-end test (Playwright)
 - [ ] Error states, empty states, accessibility pass
 - [ ] Final documentation, exam-ready walkthrough, demo script

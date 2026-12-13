@@ -123,7 +123,7 @@ export default function App({ navigate }: AppProps) {
           <h1>{session ? "Your pocket" : "Everything important, in one pocket."}</h1>
         </div>
         {session && (
-          <button type="button" className="secondary" onClick={logout}>
+          <button type="button" className="btn-secondary" onClick={logout}>
             Log out
           </button>
         )}

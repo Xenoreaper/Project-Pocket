@@ -20,7 +20,9 @@ coding agent, following `AGENTS.md`.
 - **Status badge (#50):** the full status badge lives in the list (web app), not the detail view.
   `GET /api/items` carries a small summary per item (`recipeSource`, `recipeProblems`,
   `extractionError`). The list layout still needs a real-browser and phone-width check.
-- **Next:** check the updated badges in a browser, clearer contrast and buttons (#51), shopping list
+- **Contrast and buttons (#51):** done in code (tokens, button variants, exports also in the detail
+  view); the visual check in both browsers and at phone width is open.
+- **Next:** check the updated badges and the new look in a browser, shopping list
   (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
   against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
@@ -28,6 +30,33 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
+
+- Why: test-phase feedback: everything had the same colour, "Edit" looked like a plain box, and the
+  export buttons existed only in the list.
+- Design tokens in `apps/web/src/styles.css` (`--bg`, `--surface`, `--surface-raised`, `--border`,
+  `--text`, `--muted`, `--accent`, `--accent-contrast`, `--danger`, `--warn`, `--ok`, `--info`). The
+  measured contrast ratios sit in a comment next to them: text 15.7:1 and muted text 8.8:1 on the
+  card surface, accent 7.3:1, control borders 4.3:1 (>= 3:1), button label on accent 7.9:1.
+  The accent is now a light violet with dark label text (the old white-on-violet was too weak).
+- Buttons: classes `.btn-primary` (filled: Edit, Save, Search, Log in, Send to Mealie),
+  `.btn-secondary` (outlined: Back, Cancel, Details, downloads, Retry, Try again, ...), `.btn-danger`
+  (filled red: "Yes, discard my edit"), with hover, `:focus-visible` ring, disabled state and
+  `prefers-reduced-motion`. Replaces the old `.secondary` class. Links are underlined accent colour;
+  cards have a lighter surface, outline and shadow; section headings in the detail view (`h4`) are
+  larger, accent coloured with a rule.
+- New `ExportActions.tsx` (+ `canExportItem`) owns the three export buttons and their feedback;
+  `ItemList.tsx` (its export state and handler were removed) and `ItemDetail.tsx` (below the recipe,
+  shown whenever a recipe is loaded, i.e. status ok/done) both use it. Behaviour change: the busy
+  state is now per card, so exports of two different cards may run at the same time; before, all
+  cards waited for one.
+- Tests: `ExportActions.test.tsx` (component, variants, errors, busy, 401), detail view tests
+  (visible for ok/done, hidden otherwise, download, push, errors, 401, variant classes).
+- Verified: `make verify` and `make build` green. **Not verified:** the look in a real browser
+  (Chrome, Firefox), at phone width and keyboard focus rings. #14 (shopping list) also edits
+  `ItemList.tsx` and `styles.css`: expect a merge conflict.
+- Next: the humans' visual check; then #14, #15, #16.
 
 ### 2026-12-13: test phase of M2–M5 in real browsers (#5, #11)
 
