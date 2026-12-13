@@ -24,6 +24,7 @@ import {
   getQuickSaveShortcut,
   setQuickSaveCategory,
 } from "../../lib/quick-save";
+import StorageHealth from "./StorageHealth";
 import { extensionOrigin } from "../../lib/keycloak";
 import {
   CONNECTION_KEY,
@@ -401,6 +402,8 @@ export default function OptionsApp() {
           minutes. Saving never waits for the server. Does nothing without a connection.
         </p>
       </section>
+
+      <StorageHealth />
     </main>
   );
 }
