@@ -90,6 +90,21 @@ describe("ExtractionBadge states", () => {
     expect(screen.getByText("new_code")).toBeInTheDocument();
   });
 
+  it("works without the summary fields (older server): badge from the status alone", () => {
+    const { recipeSource, recipeProblems, extractionError, ...old } = makeItem({
+      extractionStatus: "ok",
+    });
+    void recipeSource;
+    void recipeProblems;
+    void extractionError;
+    render(<ExtractionBadge item={old} />);
+    expect(screen.getByText("Complete")).toBeInTheDocument();
+    expect(document.querySelector(".status-source")).toBeNull();
+
+    render(<ExtractionBadge item={{ ...old, extractionStatus: "failed" }} />);
+    expect(screen.getByText("No recipe")).toBeInTheDocument();
+  });
+
   it("done: green 'Confirmed' and 'Edited by you'", () => {
     render(
       <ExtractionBadge item={makeItem({ extractionStatus: "done", recipeSource: "manual" })} />,

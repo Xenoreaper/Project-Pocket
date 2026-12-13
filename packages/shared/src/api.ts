@@ -176,17 +176,17 @@ export interface SyncedItem {
    */
   extractionStatus: string | null;
   /**
-   * Summary for the list badge, so the list need not load recipes. Only set when
+   * Summary for the list badge (optional: older servers omit it), so the list need not load recipes. Only set when
    * `extractionStatus` is "ok" or "done": where the recipe came from.
    */
-  recipeSource: RecipeSourceKind | null;
+  recipeSource?: RecipeSourceKind | null;
   /**
    * What the stored recipe lacks: "no_steps", "no_ingredients", "missing_amounts".
    * Empty if nothing is missing or there is no recipe.
    */
-  recipeProblems: string[];
+  recipeProblems?: string[];
   /** The short reason of a failed extraction; null for every other status. */
-  extractionError: string | null;
+  extractionError?: string | null;
 }
 
 /** Where a recipe came from: the page's own data, the LLM fallback or the user. */
@@ -354,13 +354,16 @@ export function isSyncedItem(value: unknown): value is SyncedItem {
     typeof value.updatedAt === "string" &&
     typeof value.syncedAt === "string" &&
     isNullableString(value.extractionStatus) &&
-    (value.recipeSource === null ||
+    // The three summary fields are optional: an older server does not send them.
+    (value.recipeSource === undefined ||
+      value.recipeSource === null ||
       value.recipeSource === "script" ||
       value.recipeSource === "llm" ||
       value.recipeSource === "manual") &&
-    Array.isArray(value.recipeProblems) &&
-    value.recipeProblems.every((problem) => typeof problem === "string") &&
-    isNullableString(value.extractionError)
+    (value.recipeProblems === undefined ||
+      (Array.isArray(value.recipeProblems) &&
+        value.recipeProblems.every((problem) => typeof problem === "string"))) &&
+    (value.extractionError === undefined || isNullableString(value.extractionError))
   );
 }
 

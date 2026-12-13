@@ -135,6 +135,16 @@ describe("isSyncedItem / isItemListResponse", () => {
     }
   });
 
+  it("accepts an item from a server without the recipe summary fields", () => {
+    const { recipeSource, recipeProblems, extractionError, ...old } = makeSyncedItem();
+    void recipeSource;
+    void recipeProblems;
+    void extractionError;
+
+    expect(isSyncedItem(old)).toBe(true);
+    expect(isItemListResponse({ items: [old], total: 1 })).toBe(true);
+  });
+
   it("rejects a list containing one broken item", () => {
     const broken = { ...makeSyncedItem(), tags: "quick" };
 

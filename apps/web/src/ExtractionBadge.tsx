@@ -84,7 +84,7 @@ export default function ExtractionBadge({ item }: { item: SyncedItem }) {
     );
   }
 
-  const problems = item.recipeProblems.map((code) => PROBLEM_TEXT[code] ?? code);
+  const problems = (item.recipeProblems ?? []).map((code) => PROBLEM_TEXT[code] ?? code);
   return (
     <div className="item-badge">
       {problems.length > 0 ? (
