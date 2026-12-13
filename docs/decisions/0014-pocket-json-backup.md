@@ -55,4 +55,9 @@ a manifest permission and a prompt).
 
 - Backups can contain private page text: the user must store the file carefully (README says so).
 - Version 2 will need a migration branch in `parseBackup`.
+- The plan is computed at preview time and applied on "Import" without re-reading storage; a change
+  made in between (very unlikely) can be overwritten. The total size of the write is not checked
+  beforehand: a quota failure shows an error and nothing is written.
+- A page deleted locally whose server delete is still pending can be imported again as a new page;
+  it is then uploaded as new (tombstones are not consulted).
 - `normalizeUrl` is used as is; issue #22 may change it, which then changes the matching here too.

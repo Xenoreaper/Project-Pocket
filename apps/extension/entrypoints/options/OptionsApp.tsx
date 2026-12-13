@@ -471,14 +471,20 @@ function BackupSection() {
         Export pocket (JSON)
       </button>
       <p className="form-hint">
-        Saves your pages, custom categories and settings to a file. Your login is not included.
+        Saves your pages, custom categories and settings to a file. Your login is not included, and
+        settings are not restored on import.
       </p>
       <label htmlFor="import-file">Import pocket</label>
       <input
         id="import-file"
         type="file"
         accept="application/json,.json"
-        onChange={(event) => void handleFile(event.target.files?.[0])}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          // Reset the input so choosing the same file again fires `change` again.
+          event.target.value = "";
+          void handleFile(file);
+        }}
       />
       {plan && (
         <>
