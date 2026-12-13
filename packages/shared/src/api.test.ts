@@ -228,8 +228,22 @@ describe("isMealiePushResponse", () => {
 describe("isShoppingListResponse", () => {
   const valid = {
     lines: [
-      { amount: "650", unit: "g", name: "Mehl", text: "650 g Mehl", sources: ["Pasta", "Brot"] },
-      { amount: null, unit: null, name: "Salz", text: "Salz", sources: ["Pasta"] },
+      {
+        amount: "650",
+        unit: "g",
+        name: "Mehl",
+        text: "650 g Mehl",
+        sources: ["Pasta", "Brot"],
+        group: "Mehl",
+      },
+      {
+        amount: null,
+        unit: null,
+        name: "Salz",
+        text: "Salz",
+        sources: ["Pasta"],
+        group: "Salz",
+      },
     ],
     recipes: ["Pasta", "Brot"],
     skipped: [{ itemId: "x", reason: "not_found" }],
@@ -253,6 +267,16 @@ describe("isShoppingListResponse", () => {
     expect(isShoppingListResponse({ ...valid, lines: [{ ...valid.lines[0], sources: [1] }] })).toBe(
       false,
     );
+    // The group name must be text (a line without one is not a valid answer of this server).
+    expect(isShoppingListResponse({ ...valid, lines: [{ ...valid.lines[0], group: 3 }] })).toBe(
+      false,
+    );
+    expect(
+      isShoppingListResponse({
+        ...valid,
+        lines: [{ amount: null, unit: null, name: "Salz", text: "Salz", sources: [] }],
+      }),
+    ).toBe(false);
   });
 });
 

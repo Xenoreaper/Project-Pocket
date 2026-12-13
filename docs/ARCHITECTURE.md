@@ -351,7 +351,7 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
 | `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON (status `ok` or `done`)                                                        |
 | `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie (ADR 0007)                                                                             |
 | `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                                                                                     |
-| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes; `?format=markdown` (ADR 0011)                                            |
+| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes, `group` per line; `?format=markdown` (ADR 0011)                          |
 | `GET /api/items/export.csv`          | planned | Export the whole item list as CSV                                                                              |
 
 ## Key design decisions

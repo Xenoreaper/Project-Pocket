@@ -118,6 +118,7 @@ const shoppingLineKeys: KeysOf<ShoppingLineResponse> = {
   name: true,
   text: true,
   sources: true,
+  group: true,
 };
 const skippedItemKeys: KeysOf<SkippedItem> = { itemId: true, reason: true };
 const shoppingListKeys: KeysOf<ShoppingListResponse> = {
