@@ -11,7 +11,7 @@
  * export buttons (`ExportActions`) are the same as in the list.
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ExportActions from "./ExportActions";
 import ItemEditor from "./ItemEditor";
 import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
@@ -123,6 +123,24 @@ export default function ItemDetail({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   // Incrementing this re-runs the effect: the Retry button.
   const [attempt, setAttempt] = useState(0);
+  // Focus targets. The heading gets focus when the view opens (the list's button that
+  // was activated is gone, so focus would otherwise fall back to the top of the page);
+  // the Edit button gets it back when the form closes.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+
+  // Empty dependency list = once, when the view opens.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  // When the edit form closes (Save or Cancel), its buttons vanish: put focus on "Edit",
+  // or on the heading if Edit is hidden right now (the recipe is reloading).
+  useEffect(() => {
+    if (wasEditing.current && !editing) (editButton.current ?? heading.current)?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   // Load the recipe whenever another item is opened or Retry is pressed.
   useEffect(() => {
@@ -213,7 +231,9 @@ export default function ItemDetail({
       </button>
 
       <section className="card">
-        <h2>{item.title}</h2>
+        <h2 tabIndex={-1} ref={heading}>
+          {item.title}
+        </h2>
         <p className="muted">
           {siteOf(item)} · saved {formatDate(item.savedAt)}
         </p>
@@ -227,7 +247,12 @@ export default function ItemDetail({
           <p className="muted">The address of this page cannot be opened safely.</p>
         )}
         {canEdit && (
-          <button type="button" className="btn-primary" onClick={() => setEditing(true)}>
+          <button
+            type="button"
+            className="btn-primary"
+            ref={editButton}
+            onClick={() => setEditing(true)}
+          >
             Edit
           </button>
         )}
@@ -260,7 +285,12 @@ export default function ItemDetail({
       )}
 
       <section className="card">
-        {state.status === "loading" && <p className="muted">Loading the recipe…</p>}
+        {/* role="status": a polite live region, so screen readers announce the loading text. */}
+        {state.status === "loading" && (
+          <p className="muted" role="status">
+            Loading the recipe…
+          </p>
+        )}
         {state.status === "error" && (
           <>
             <p className="error" role="alert">
@@ -273,7 +303,9 @@ export default function ItemDetail({
         )}
         {state.status === "none" && state.extraction === "pending" && (
           <>
-            <p className="muted">The recipe is being extracted in the background.</p>
+            <p className="muted" role="status">
+              The recipe is being extracted in the background.
+            </p>
             <button type="button" className="btn-secondary" onClick={retry}>
               Check again
             </button>
@@ -316,6 +348,8 @@ export default function ItemDetail({
           </button>
         )}
         {confirmingDiscard && (
+          /* `role="alertdialog"` announces the question at once. Focus goes to the safe answer
+             ("Keep my edit"); it is not trapped because the dialog is inline. */
           <div role="alertdialog" aria-label="Discard your edit?">
             <p className="error">
               This replaces your edited recipe with a fresh extraction from the saved page. Your
@@ -327,6 +361,7 @@ export default function ItemDetail({
             <button
               type="button"
               className="btn-secondary"
+              autoFocus
               onClick={() => setConfirmingDiscard(false)}
             >
               Keep my edit
