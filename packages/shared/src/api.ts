@@ -175,7 +175,22 @@ export interface SyncedItem {
    * before extraction existed (the server queues those).
    */
   extractionStatus: string | null;
+  /**
+   * Summary for the list badge, so the list need not load recipes. Only set when
+   * `extractionStatus` is "ok" or "done": where the recipe came from.
+   */
+  recipeSource: RecipeSourceKind | null;
+  /**
+   * What the stored recipe lacks: "no_steps", "no_ingredients", "missing_amounts".
+   * Empty if nothing is missing or there is no recipe.
+   */
+  recipeProblems: string[];
+  /** The short reason of a failed extraction; null for every other status. */
+  extractionError: string | null;
 }
+
+/** Where a recipe came from: the page's own data, the LLM fallback or the user. */
+export type RecipeSourceKind = "script" | "llm" | "manual";
 
 /** One instruction step of a recipe; `section` is a HowToSection heading, if any. */
 export interface RecipeStep {
@@ -338,7 +353,14 @@ export function isSyncedItem(value: unknown): value is SyncedItem {
     typeof value.savedAt === "string" &&
     typeof value.updatedAt === "string" &&
     typeof value.syncedAt === "string" &&
-    isNullableString(value.extractionStatus)
+    isNullableString(value.extractionStatus) &&
+    (value.recipeSource === null ||
+      value.recipeSource === "script" ||
+      value.recipeSource === "llm" ||
+      value.recipeSource === "manual") &&
+    Array.isArray(value.recipeProblems) &&
+    value.recipeProblems.every((problem) => typeof problem === "string") &&
+    isNullableString(value.extractionError)
   );
 }
 

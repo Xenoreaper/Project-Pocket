@@ -23,8 +23,9 @@ from app.config import Settings, get_settings
 from app.exporters.mealie import mealie_recipe_json, to_mealie_recipe
 from app.exporters.mealie_client import MealieError, MealieNotConfiguredError, push_recipe
 from app.exporters.recipe_csv import render_recipe_csv
-from app.extraction.base import STATUS_DONE, STATUS_OK
+from app.extraction.base import STATUS_DONE, STATUS_FAILED, STATUS_OK
 from app.extraction.recipe import Recipe, clean_manual_recipe
+from app.extraction.summary import RecipeSource, recipe_summary
 from app.extraction.worker import reset_extraction
 from app.models import SavedItem, as_utc, to_stored_utc, utc_now
 
@@ -100,6 +101,14 @@ class ItemResponse(ApiModel):
     # before extraction existed (the server queues those).
     # The recipe itself is large, so it has its own endpoint below.
     extraction_status: str | None
+    # A small summary for the list badge (issue #50), computed from the stored recipe
+    # so the list need not load recipes. Only set for status "ok" / "done":
+    # where the recipe came from, and what is missing ("no_steps", "no_ingredients",
+    # "missing_amounts"; see app/extraction/summary.py).
+    recipe_source: RecipeSource | None
+    recipe_problems: list[str]
+    # The short reason of a failed extraction (null for every other status).
+    extraction_error: str | None
 
 
 class ItemUpdate(ApiModel):
@@ -146,6 +155,7 @@ class MealiePushResponse(ApiModel):
 
 def _to_response(item: SavedItem) -> ItemResponse:
     """Convert a database row to its API shape, restoring UTC on timestamps."""
+    recipe_source, recipe_problems = recipe_summary(item.extraction_status, item.extraction_data)
     return ItemResponse(
         id=item.id,
         url=item.url,
@@ -163,6 +173,9 @@ def _to_response(item: SavedItem) -> ItemResponse:
         updated_at=as_utc(item.updated_at),
         synced_at=as_utc(item.synced_at),
         extraction_status=item.extraction_status,
+        recipe_source=recipe_source,
+        recipe_problems=recipe_problems,
+        extraction_error=item.extraction_error if item.extraction_status == STATUS_FAILED else None,
     )
 
 
