@@ -48,8 +48,6 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
-<<<<<<< HEAD
-
 ### 2026-12-13: Tracking parameters are stripped from saved URLs (#22)
 
 - Why: duplicate detection removed only the fragment, so `?utm_source=...`, `fbclid`, YouTube `si=`
