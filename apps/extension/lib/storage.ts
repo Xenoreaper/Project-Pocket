@@ -37,6 +37,7 @@ import {
   type SyncState,
 } from "@project-pocket/shared";
 import { browser } from "wxt/browser";
+import { stripTrackingParams } from "./url";
 
 /** Prefix for page records. Bump the version when the shape changes. */
 export const PAGE_KEY_PREFIX = "pocket:v1:page:";
@@ -97,21 +98,23 @@ export class StorageError extends Error {
 }
 
 /**
- * Remove the fragment from a URL and return a stable absolute string.
+ * Remove the fragment and known tracking parameters from a URL and return a
+ * stable absolute string. Used for the stored URL and for the duplicate
+ * comparison, so a page saved with `?utm_source=...` and again without it is
+ * one record (and the cleaned URL is what we store).
  *
- * We keep the query string: on many sites `?id=123` selects different content.
- * We do not strip tracking parameters in M1 because that can merge genuinely
- * different pages; a canonical/tracking cleanup is a backlog item.
+ * Other query parameters stay: `?id=123` or `?v=...` selects different content.
+ * The deny list lives in url.ts.
  *
  * @param rawUrl URL captured from the tab
- * @returns absolute URL without `#fragment`
+ * @returns absolute URL without `#fragment` and tracking parameters
  * @throws StorageError if the browser cannot parse the URL
  */
 export function normalizeUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
     url.hash = "";
-    return url.toString();
+    return stripTrackingParams(url).toString();
   } catch (error) {
     throw new StorageError(`Invalid page URL: ${rawUrl}`, { cause: error });
   }
