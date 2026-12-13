@@ -54,6 +54,7 @@ const SI_HOSTS: ReadonlySet<string> = new Set([
  * @returns true when the parameter may be removed
  */
 export function isTrackingParam(name: string, host: string): boolean {
+  // Names are not percent-decoded: an encoded name is kept, which is the safe side.
   const key = name.toLowerCase();
   if (TRACKING_PARAMS.has(key)) return true;
   if (TRACKING_PREFIXES.some((prefix) => key.startsWith(prefix))) return true;

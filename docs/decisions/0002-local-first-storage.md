@@ -54,7 +54,8 @@ without changing each page.
 ### 2. Repeated saves are an upsert by normalised URL
 
 The URL is made absolute and its `#fragment` is removed. Query parameters are kept because `?id=42`
-can identify different content. If a page with the same normalised URL already exists:
+can identify different content. Since #22 a deny list of tracking parameters (`utm_*`, `fbclid`, ...; see
+`apps/extension/lib/url.ts`) is removed too. If a page with the same normalised URL already exists:
 
 - `id` and `savedAt` are preserved;
 - the user's `tags` and `note` are preserved;
