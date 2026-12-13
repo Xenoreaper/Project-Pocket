@@ -24,7 +24,8 @@ coding agent, following `AGENTS.md`.
   (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
   against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
-  Excel is used).
+  Excel is used); the shopping list (select 2-3 recipes, check merged amounts,
+  download, copy, phone width) on the real server.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log

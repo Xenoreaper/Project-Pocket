@@ -28,6 +28,10 @@ import {
   type Recipe,
   type RecipeResponse,
   type RecipeStep,
+  type ShoppingLineResponse,
+  type ShoppingListRequest,
+  type ShoppingListResponse,
+  type SkippedItem,
   type SyncItemPayload,
   type SyncedItem,
 } from "./api";
@@ -107,6 +111,20 @@ const recipeKeys: KeysOf<Recipe> = {
 };
 const itemUpdateKeys: KeysOf<Required<ItemUpdate>> = { tags: true, note: true };
 const recipeResponseKeys: KeysOf<RecipeResponse> = { status: true, recipe: true, error: true };
+const shoppingRequestKeys: KeysOf<ShoppingListRequest> = { itemIds: true };
+const shoppingLineKeys: KeysOf<ShoppingLineResponse> = {
+  amount: true,
+  unit: true,
+  name: true,
+  text: true,
+  sources: true,
+};
+const skippedItemKeys: KeysOf<SkippedItem> = { itemId: true, reason: true };
+const shoppingListKeys: KeysOf<ShoppingListResponse> = {
+  lines: true,
+  recipes: true,
+  skipped: true,
+};
 const mealiePushKeys: KeysOf<MealiePushResponse> = { slug: true };
 
 /** Each TypeScript type with the backend schema it must mirror. */
@@ -128,6 +146,10 @@ const PAIRS: [typeName: string, keys: Record<string, true>, backendSchema: strin
   ["RecipeResponse", recipeResponseKeys, "RecipeResponse"],
   ["MealiePushResponse", mealiePushKeys, "MealiePushResponse"],
   ["ItemUpdate", itemUpdateKeys, "ItemUpdate"],
+  ["ShoppingListRequest", shoppingRequestKeys, "ShoppingListRequest"],
+  ["ShoppingLineResponse", shoppingLineKeys, "ShoppingLineResponse"],
+  ["SkippedItem", skippedItemKeys, "SkippedItem"],
+  ["ShoppingListResponse", shoppingListKeys, "ShoppingListResponse"],
 ];
 
 /** The contract's schemas, typed loosely so a name can be looked up by string. */
