@@ -29,6 +29,9 @@ coding agent, following `AGENTS.md`.
   `extractionError`). The list layout still needs a real-browser and phone-width check.
 - **Contrast and buttons (#51):** done in code (tokens, button variants, exports also in the detail
   view); the visual check in both browsers and at phone width is open.
+- **Tracking parameters (#22):** built and tested; stripped from the stored URL and the duplicate
+  comparison (client only); browser smoke test open.
+
 - **States and accessibility (#16):** the web app got a pass for empty/error/loading states, focus
   management, labels and landmarks (branch `feat/16-states-a11y`, pull request pending). The
   keyboard walkthrough and a screen reader check by the humans are open; the extension popup and
@@ -45,6 +48,23 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: Tracking parameters are stripped from saved URLs (#22)
+
+- Why: duplicate detection removed only the fragment, so `?utm_source=...`, `fbclid`, YouTube `si=`
+  and similar parameters created a second record for the same page.
+- What: new pure module `apps/extension/lib/url.ts` with an explicit deny list (`utm_*`, `fbclid`,
+  `gclid`, `dclid`, `msclkid`, `yclid`, `mc_cid`, `mc_eid`, `igshid`, `igsh`, `ref_src`, `_ga`, ...;
+  `si` only on YouTube hosts). `normalizeUrl` in `storage.ts` calls it, so the cleaned URL is both
+  compared and stored (the page still works; `v`, `t`, `id`, `page`, `q` and a bare `ref` stay).
+  Old records with tracking parameters are matched through the same function and merged on the next
+  save with tags and note kept; the popup shows its usual single updated result. Client only: the
+  backend is unchanged. A page already synced under its old URL gets a new server item at the next
+  sync (the old one stays until deleted); no ADR, no backend change.
+- Verified: `make verify`, `make build-all`; unit tests for many real URLs, idempotence, kept
+  parameters and the merge. Not verified: real-browser smoke test (README).
+- Next: manual check.
+  \=======
+
 ### 2026-12-13: Sign-up page in the web app (#27)
 
 - Why: local accounts could only be created with `curl`.
@@ -59,6 +79,7 @@ coding agent, following `AGENTS.md`.
   see the pull request for `make verify` and `make e2e`. Not verified: look in a real browser and
   at phone width.
 - Next: review and manual check.
+
 ### 2026-12-13: Delete a saved page in the web app (#62)
 
 - Why: #19 added `DELETE /api/items/{id}`, but the web app had no Delete button.
@@ -70,6 +91,8 @@ coding agent, following `AGENTS.md`.
 - Verified: `src/ItemDelete.test.tsx` (6 tests: ask, cancel, success, 404, error, 401);
   `make verify` green. Delete is hidden while the edit form is open (reviewer finding).
   Not verified: real browser.
+
+> > > > > > > hse/main
 
 ### 2026-12-13: Error and empty states, accessibility pass of the web app (#16)
 

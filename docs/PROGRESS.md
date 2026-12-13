@@ -186,6 +186,11 @@ New feature ideas are added here as ready-to-paste GitHub issue drafts before th
 Copy the title, description and acceptance criteria into GitHub Projects; do not implement directly
 from the backlog without agreeing on scope.
 
+### Strip tracking parameters (#22)
+
+Built 2026-12-13 (branch `feat/22-strip-tracking`): `lib/url.ts` deny list, applied to the stored
+URL and the duplicate comparison; client only.
+
 ### Quick-save keyboard shortcut (#24)
 
 Built 2026-12-13 (branch `feat/24-quick-save-shortcut`): `commands` entry `quick-save` (Alt+Shift+S),

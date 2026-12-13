@@ -167,6 +167,8 @@ recipe page, and keep Project Pocket pinned so the toolbar badge is visible.
 
 1. Right-click the page and choose **Save to Pocket ▸ Recipes**. Expected: the badge shows `✓`.
 2. Save the **same URL** again. Expected: the badge shows `↻` and the popup still has one card.
+   Also save it once with a tracking suffix, e.g. `?utm_source=test`. Expected: still one card, and
+   the saved URL has no `utm_source`.
 3. Save a different page in **DIY Projects**, then use the search box and category chips in the
    popup. Expected: the list follows the search and filter. Give two pages a tag (step 5), then
    pick it in the **Tag** select, or click a tag on a card. Expected: only pages with that tag
