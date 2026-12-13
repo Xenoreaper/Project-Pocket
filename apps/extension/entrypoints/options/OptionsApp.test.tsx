@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { getAutoSync, setAutoSync } from "../../lib/auto-sync";
 import { CONNECTION_KEY, getConnection } from "../../lib/connection";
+import { addCategory, deleteCategory } from "../../lib/storage";
 import { getQuickSaveCategory, setQuickSaveCategory } from "../../lib/quick-save";
 import OptionsApp from "./OptionsApp";
 
@@ -288,6 +289,17 @@ describe("quick-save settings", () => {
     fireEvent.change(select, { target: { value: "recipes" } });
 
     await waitFor(async () => expect(await getQuickSaveCategory()).toBe("recipes"));
+  });
+
+  it("shows Other when the stored custom category was deleted", async () => {
+    /** The dropdown must not point at a category that no longer exists. */
+    stubCommands([]);
+    const custom = await addCategory("Weekend cooking");
+    await setQuickSaveCategory(custom.id);
+    await deleteCategory(custom.id);
+    render(<OptionsApp />);
+
+    await waitFor(() => expect(screen.getByLabelText("Quick-save category")).toHaveValue("other"));
   });
 
   it("shows a stored category after a reload", async () => {

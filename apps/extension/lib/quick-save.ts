@@ -14,6 +14,7 @@
 import { isCategoryId, type CategoryId } from "@project-pocket/shared";
 import { browser } from "wxt/browser";
 import { savePageFromMenu, showSaveBadge, type SaveOutcome } from "./save-flow";
+import { getCategories } from "./storage";
 
 /** Name of the manifest command. Must match `commands` in `wxt.config.ts`. */
 export const QUICK_SAVE_COMMAND = "quick-save";
@@ -40,7 +41,14 @@ export const DEFAULT_QUICK_SAVE_CATEGORY: CategoryId = "other";
 export async function getQuickSaveCategory(): Promise<CategoryId> {
   const stored = await browser.storage.local.get(QUICK_SAVE_CATEGORY_KEY);
   const value: unknown = stored[QUICK_SAVE_CATEGORY_KEY];
-  return isCategoryId(value) ? value : DEFAULT_QUICK_SAVE_CATEGORY;
+  if (!isCategoryId(value)) {
+    return DEFAULT_QUICK_SAVE_CATEGORY;
+  }
+  // A custom category can be deleted in the popup after it was chosen here.
+  // Checking at read time (instead of updating the setting on deletion) keeps
+  // `storage.ts` untouched and also covers any other way a category vanishes.
+  const exists = (await getCategories()).some((category) => category.id === value);
+  return exists ? value : DEFAULT_QUICK_SAVE_CATEGORY;
 }
 
 /** Store the quick-save category (called by the options page). */

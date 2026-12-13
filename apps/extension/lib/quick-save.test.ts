@@ -21,6 +21,7 @@ import {
   type QuickSaveDeps,
 } from "./quick-save";
 import { savePageFromMenu } from "./save-flow";
+import { addCategory, deleteCategory } from "./storage";
 
 /** Fake dependencies; each test overrides what it cares about. */
 function makeDeps(overrides: Partial<QuickSaveDeps> = {}): QuickSaveDeps {
@@ -151,6 +152,23 @@ describe("quick-save category setting", () => {
     await setQuickSaveCategory("diy");
 
     expect(await getQuickSaveCategory()).toBe("diy");
+  });
+
+  it("keeps an existing custom category", async () => {
+    /** A custom category that still exists is used as chosen. */
+    const custom = await addCategory("Weekend cooking");
+    await setQuickSaveCategory(custom.id);
+
+    expect(await getQuickSaveCategory()).toBe(custom.id);
+  });
+
+  it("falls back to Other after the chosen custom category was deleted", async () => {
+    /** Deleting the category in the popup must not leave quick save on an orphan ID. */
+    const custom = await addCategory("Weekend cooking");
+    await setQuickSaveCategory(custom.id);
+    await deleteCategory(custom.id);
+
+    expect(await getQuickSaveCategory()).toBe("other");
   });
 
   it("falls back to the default for an invalid stored value", async () => {
