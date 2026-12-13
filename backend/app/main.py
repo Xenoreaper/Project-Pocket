@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.items import router as items_router
+from app.api.shopping_list import router as shopping_list_router
 from app.config import get_settings
 from app.db import engine
 from app.extraction.worker import ExtractionWorker
@@ -75,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router, prefix="/api")
     app.include_router(auth_router, prefix="/api")
     app.include_router(items_router, prefix="/api")
+    app.include_router(shopping_list_router, prefix="/api")
 
     return app
 

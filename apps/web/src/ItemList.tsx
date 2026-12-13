@@ -18,6 +18,8 @@ import ExtractionBadge, { showsBadge } from "./ExtractionBadge";
 import { formatDate, safeHref, siteOf } from "./itemFormat";
 import ItemFilters from "./ItemFilters";
 import { AuthExpiredError, fetchFacets, fetchItems, hasFilters, type ItemQuery } from "./pocketApi";
+import { ShoppingCheckbox, ShoppingListBar } from "./ShoppingList";
+import { useShoppingSelection } from "./useShoppingSelection";
 
 /** How many items one page shows. */
 export const PAGE_SIZE = 20;
@@ -61,6 +63,8 @@ export default function ItemList({
   // The categories and tags for the filter selects. Optional: if loading them
   // fails the list still works, the selects just stay empty.
   const [facets, setFacets] = useState<ItemFacets | null>(null);
+  // The recipes ticked for the shopping list (#14); lives here so paging keeps it.
+  const shopping = useShoppingSelection();
 
   // `useEffect` runs after the first render. Empty dependency list = only once
   // per mount (again after coming back from the detail view, which also picks
@@ -176,10 +180,13 @@ export default function ItemList({
     const to = offset + items.length;
     return (
       <>
+        <ShoppingListBar selection={shopping} getToken={getToken} onExpired={onExpired} />
         <ul className="items">
           {items.map((item) => {
             const href = safeHref(item.url);
-            // Only a recipe the server has can be exported (see canExportItem).
+            // Only a recipe the server has ("ok" or "done") can be exported or put on
+            // the shopping list (see canExportItem).
+            const hasRecipe = canExportItem(item);
             return (
               <li key={item.id} className={`card item${showsBadge(item) ? " has-badge" : ""}`}>
                 <ExtractionBadge item={item} />
@@ -203,7 +210,8 @@ export default function ItemList({
                     </li>
                   ))}
                 </ul>
-                {canExportItem(item) && (
+                {hasRecipe && <ShoppingCheckbox item={item} selection={shopping} />}
+                {hasRecipe && (
                   <ExportActions item={item} getToken={getToken} onExpired={onExpired} />
                 )}
                 <button

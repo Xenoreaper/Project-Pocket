@@ -12,7 +12,7 @@ coding agent, following `AGENTS.md`.
 
 - **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
   awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
-  list (#14) in progress; M6 started (Playwright E2E #15 in progress).
+  list (#14) built, waiting for review; M6 started (Playwright E2E #15 in progress).
 - **Works (tested by the humans 2026-12-13, Chromium + Firefox + phone):** saving and automatic
   sync; Keycloak login in Firefox without a per-install origin; background extraction with status
   badges, "Try again" and backfill of old items; editing recipes, tags and note with protection of
@@ -26,11 +26,13 @@ coding agent, following `AGENTS.md`.
   (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
   against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
-  Excel is used).
+  Excel is used); the shopping list (select 2-3 recipes, check merged amounts,
+  download, copy, phone width) on the real server.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
 
+<<<<<<< feat/51-contrast-buttons
 ### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
 
 - Why: test-phase feedback: everything had the same colour, "Edit" looked like a plain box, and the
@@ -57,6 +59,26 @@ coding agent, following `AGENTS.md`.
   (Chrome, Firefox), at phone width and keyboard focus rings. #14 (shopping list) also edits
   `ItemList.tsx` and `styles.css`: expect a merge conflict.
 - Next: the humans' visual check; then #14, #15, #16.
+=======
+### 2026-12-13: Shopping list from several recipes (#14, M5)
+
+- New `backend/app/exporters/shopping_list.py` (pure): parses a leading amount (integers,
+  decimals with comma or dot, fractions, unicode fractions, mixed numbers) and a unit from an
+  explicit list, adds up lines with the same name and unit (g/kg and ml/l combined, nothing else
+  converted), keeps everything it does not understand as its own line and remembers which recipes
+  each line came from. Sorted alphabetically (accent-insensitive). Rules and limits: ADR 0011.
+- New `POST /api/shopping-list` (`backend/app/api/shopping_list.py`): own items only; unknown or
+  foreign IDs and items without a recipe are skipped and reported, not a 404; `?format=markdown`
+  downloads a `- [ ]` checklist. No database change.
+- Web: checkbox on recipe cards, "Shopping list (n)" button, panel with the merged list, "Download
+  as Markdown" and "Copy". Code in the new `ShoppingList.tsx` / `shopping-list.css`; `ItemList.tsx`
+  got five added lines (hook, checkbox, bar). Shared types, guard and route helper in
+  `packages/shared/src/api.ts`; contract regenerated (`make contract-update`).
+- Verified: `make verify` green (pytest with coverage, Ruff, Prettier, ESLint, tsc, Vitest with
+  coverage, builds). **Not verified:** a real browser, the clipboard on the real server (needs
+  HTTPS), phone width.
+- Next: manual check by the humans; CSV variant of the list if wanted.
+>>>>>>> main
 
 ### 2026-12-13: test phase of M2–M5 in real browsers (#5, #11)
 
