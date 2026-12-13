@@ -11,7 +11,7 @@
  * input (HTTP 422) are shown above the buttons.
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   isoToMinutes,
   minutesToIso,
@@ -42,20 +42,39 @@ interface ItemEditorProps {
   onCancel: () => void;
 }
 
-/** One labelled single-line field; keeps the form below short. */
+/** The fields a validation error can point at (their element ids are `edit-<name>`). */
+type InvalidField = "name" | "prep" | "cook" | "total";
+
+/** The id of the error message; invalid fields reference it with `aria-describedby`. */
+const ERROR_ID = "edit-error";
+
+/**
+ * One labelled single-line field; keeps the form below short.
+ * `invalid` marks it for assistive technology (`aria-invalid`) and links it to the
+ * error message (`aria-describedby`), so the message is read when the field is focused.
+ */
 function Field(props: {
+  id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  invalid?: boolean;
+  // Only announced (`aria-required`), not the native `required`: the form has `noValidate`
+  // and checks the values itself, so the browser must not show its own bubble.
+  required?: boolean;
 }) {
   return (
     <label>
       {props.label}
       <input
+        id={props.id}
         type={props.type ?? "text"}
         value={props.value}
         min={props.type === "number" ? 0 : undefined}
+        aria-required={props.required ? true : undefined}
+        aria-invalid={props.invalid ? true : undefined}
+        aria-describedby={props.invalid ? ERROR_ID : undefined}
         onChange={(event) => props.onChange(event.target.value)}
       />
     </label>
@@ -87,23 +106,57 @@ export default function ItemEditor({
   const [tags, setTags] = useState(item.tags.join(", "));
   const [note, setNote] = useState(item.note);
   const [error, setError] = useState<string | null>(null);
+  // Which field the error is about (null = no single field, e.g. a server error).
+  const [invalid, setInvalid] = useState<InvalidField | null>(null);
+  const [failures, setFailures] = useState(0);
   const [saving, setSaving] = useState(false);
+  // Focus targets: the heading when the form opens, the error text after a failed save.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const errorText = useRef<HTMLParagraphElement>(null);
+
+  // Once, when the form opens: move focus to its heading (the "Edit" button that opened it
+  // is hidden now), so keyboard and screen reader users land on the form.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  // After a failed save, move focus to the first invalid field, or to the error text if no
+  // single field is to blame. The effect runs after the error was rendered.
+  // `failures` counts failed saves: the same message twice in a row must move focus twice.
+  useEffect(() => {
+    if (failures === 0) return;
+    if (invalid) document.getElementById(`edit-${invalid}`)?.focus();
+    else errorText.current?.focus();
+  }, [failures, invalid]);
+
+  /** Show an error and remember which field it is about (null = none in particular). */
+  function fail(message: string, field: InvalidField | null) {
+    setInvalid(field);
+    setError(message);
+    setFailures((count) => count + 1);
+  }
 
   /** Validate, then send the recipe and/or the tags and note. */
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setInvalid(null);
 
     // Build the recipe first, so a typo in a number is reported before anything is sent.
     let recipeBody: Recipe | null = null;
     if (editsRecipe) {
-      const durations = [minutesToIso(prep), minutesToIso(cook), minutesToIso(total)];
-      if (durations.includes(undefined)) {
-        setError("Times must be whole numbers of minutes.");
+      // Checked in the order of the fields on screen, so the first invalid one gets focus.
+      if (name.trim() === "") {
+        fail("The recipe needs a name.", "name");
         return;
       }
-      if (name.trim() === "") {
-        setError("The recipe needs a name.");
+      const durations = [minutesToIso(prep), minutesToIso(cook), minutesToIso(total)];
+      const badTime = durations.findIndex((value) => value === undefined);
+      if (badTime !== -1) {
+        fail(
+          "Times must be whole numbers of minutes.",
+          (["prep", "cook", "total"] as const)[badTime] ?? null,
+        );
         return;
       }
       // A page without a recipe (e.g. failed) that the user only wants to tag must not get
@@ -157,7 +210,7 @@ export default function ItemEditor({
         onExpired(caught.message);
         return;
       }
-      setError(caught instanceof Error ? caught.message : "Could not save.");
+      fail(caught instanceof Error ? caught.message : "Could not save.", null);
       setSaving(false);
     }
   }
@@ -169,10 +222,19 @@ export default function ItemEditor({
       onSubmit={(event) => void save(event)}
       aria-label="Edit"
     >
-      <h3>Edit</h3>
+      <h3 tabIndex={-1} ref={heading}>
+        Edit
+      </h3>
       {editsRecipe && (
         <>
-          <Field label="Recipe name" value={name} onChange={setName} />
+          <Field
+            id="edit-name"
+            label="Recipe name"
+            value={name}
+            onChange={setName}
+            required
+            invalid={invalid === "name"}
+          />
           <label>
             Description
             <textarea
@@ -181,12 +243,38 @@ export default function ItemEditor({
               onChange={(event) => setDescription(event.target.value)}
             />
           </label>
-          <Field label="Image address" value={image} onChange={setImage} />
-          <Field label="Yield (e.g. 4 servings)" value={recipeYield} onChange={setRecipeYield} />
+          <Field id="edit-image" label="Image address" value={image} onChange={setImage} />
+          <Field
+            id="edit-yield"
+            label="Yield (e.g. 4 servings)"
+            value={recipeYield}
+            onChange={setRecipeYield}
+          />
           <div className="edit-times">
-            <Field label="Prep time (minutes)" type="number" value={prep} onChange={setPrep} />
-            <Field label="Cook time (minutes)" type="number" value={cook} onChange={setCook} />
-            <Field label="Total time (minutes)" type="number" value={total} onChange={setTotal} />
+            <Field
+              id="edit-prep"
+              label="Prep time (minutes)"
+              type="number"
+              value={prep}
+              onChange={setPrep}
+              invalid={invalid === "prep"}
+            />
+            <Field
+              id="edit-cook"
+              label="Cook time (minutes)"
+              type="number"
+              value={cook}
+              onChange={setCook}
+              invalid={invalid === "cook"}
+            />
+            <Field
+              id="edit-total"
+              label="Total time (minutes)"
+              type="number"
+              value={total}
+              onChange={setTotal}
+              invalid={invalid === "total"}
+            />
           </div>
           <label>
             Ingredients (one per line)
@@ -202,13 +290,14 @@ export default function ItemEditor({
           </label>
         </>
       )}
-      <Field label="Tags (separated by commas)" value={tags} onChange={setTags} />
+      <Field id="edit-tags" label="Tags (separated by commas)" value={tags} onChange={setTags} />
       <label>
         Note
         <textarea value={note} rows={3} onChange={(event) => setNote(event.target.value)} />
       </label>
       {error && (
-        <p className="error" role="alert">
+        // tabIndex -1: focusable by code (see the effect above) for errors without a field.
+        <p id={ERROR_ID} className="error" role="alert" tabIndex={-1} ref={errorText}>
           {error}
         </p>
       )}
