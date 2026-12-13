@@ -378,6 +378,9 @@ The backend owns the contract. FastAPI generates OpenAPI docs automatically at `
   documented REST API; they do not share a database.
 - **Same-origin API calls in production.** nginx proxies `/api` to FastAPI so the PWA needs no CORS
   and no hard-coded backend URL. CORS remains available for the extension.
+- **Test layers.** Unit tests (Vitest, pytest) mock the network; `make integration-test` calls the
+  real API with real Keycloak and LDAP; `make e2e` drives the built web app in Chromium and Firefox
+  against the real backend and background worker (Playwright in Docker, ADR 0010).
 - **Reproducible toolchain in Docker.** Node/pnpm/Python/uv live in `docker/tools`, so no local
   toolchain drift between the two team members and CI.
 

@@ -51,3 +51,7 @@ graphify-out/
 
 # Git worktrees created for parallel agents (AGENTS.md §7a).
 .claude/worktrees/
+
+# Playwright output (make e2e).
+playwright-report/
+test-results/

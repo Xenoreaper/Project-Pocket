@@ -151,7 +151,8 @@ Goal: get data out of the pocket.
 
 ## M6 — Polish & course deliverables
 
-- [ ] End-to-end test (Playwright)
+- [ ] End-to-end test (Playwright) (#15, ADR 0010; `make e2e` and a CI job implemented, waiting
+      for review and a green CI run; extension E2E not included)
 - [ ] Error states, empty states, accessibility pass
 - [ ] Final documentation, exam-ready walkthrough, demo script
 

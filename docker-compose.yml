@@ -91,6 +91,14 @@ services:
       dockerfile: apps/web/Dockerfile
     ports:
       - "${WEB_PORT:-3000}:80"
+    networks:
+      default:
+        # A second name with a dot, for the end-to-end tests (docker/e2e): the
+        # browsers in the Playwright container refuse to connect to the
+        # one-word name "web" (observed with Chromium and Firefox), but they
+        # reach a dotted name.
+        aliases:
+          - web.pocket.test
     depends_on:
       backend:
         # Wait until /api/health answers, otherwise nginx would briefly proxy
@@ -146,6 +154,29 @@ services:
       - ./docker/ldap/config.cfg:/app/config/config.cfg:ro
     # No published port: only the backend needs it, inside the Compose network
     # under ldap://ldap:3893.
+
+  # ── End-to-end tests (not started by `docker compose up`) ─────────────────
+  # Run with `make e2e`, which starts a throwaway stack (docker/e2e/run.sh).
+  # The official Playwright image already contains Chromium and Firefox, so
+  # nothing is downloaded at test time. The tag MUST equal the version of
+  # "@playwright/test" in apps/e2e/package.json, because Playwright looks for
+  # the browser build that belongs to its own version.
+  e2e:
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    working_dir: /workspace/apps/e2e
+    # Recommended by Playwright for Chromium in Docker: a proper PID 1 (no
+    # zombie processes) and the host's shared memory (no crashes on big pages).
+    init: true
+    ipc: host
+    environment:
+      # Inside the Compose network the web container is reachable under the
+      # alias web.pocket.test (see the web service); its nginx forwards /api
+      # to the backend.
+      E2E_BASE_URL: http://web.pocket.test
+    volumes:
+      # The tests and the node_modules that `make install` created.
+      - .:/workspace
 
   # ── Developer tooling (not started by `docker compose up`) ────────────────
   tools:

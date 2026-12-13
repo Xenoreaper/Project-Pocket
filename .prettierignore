@@ -17,3 +17,5 @@ graphify-out/
 packages/shared/src/api-contract.json
 # The original prompts are kept word for word (docs/prompts/README.md).
 docs/prompts/0*.md
+playwright-report/
+test-results/
