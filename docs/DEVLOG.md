@@ -23,8 +23,12 @@ coding agent, following `AGENTS.md`.
   `extractionError`). The list layout still needs a real-browser and phone-width check.
 - **Contrast and buttons (#51):** done in code (tokens, button variants, exports also in the detail
   view); the visual check in both browsers and at phone width is open.
-- **Next:** check the updated badges and the new look in a browser, shopping list
-  (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
+- **States and accessibility (#16):** the web app got a pass for empty/error/loading states, focus
+  management, labels and landmarks (branch `feat/16-states-a11y`, pull request pending). The
+  keyboard walkthrough and a screen reader check by the humans are open; the extension popup and
+  options were not touched.
+- **Next:** check the updated badges and the new look in a browser, the keyboard walkthrough for
+  #16, review of Playwright E2E (#15), final docs (#17).
 - **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
   against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
   Excel is used); the shopping list (select 2-3 recipes, check merged amounts,
@@ -32,6 +36,30 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Error and empty states, accessibility pass of the web app (#16)
+
+- Why: acceptance criteria of #16: every list and form has an empty and an error state, keyboard
+  navigation and labels checked, contrast checked.
+- Focus: the detail view focuses its title when it opens; "Back to the list" returns focus to the
+  card's Details button (`focusItemId` prop of `ItemList`, kept in `App`); paging focuses the
+  (visually hidden) results heading; the shopping list panel focuses its heading when the merged
+  list appears; the edit form focuses its heading, then the first invalid field (or the error
+  text for server errors) after a failed save, and the Edit button when it closes; a failed login
+  refocuses the username field; the discard question focuses "Keep my edit".
+- Semantics: `role="status"` on loading and empty texts, `role="alert"` on errors (also in
+  `BackendStatus`), `aria-invalid` + `aria-describedby` on invalid fields (login, edit form),
+  a hidden `h2` so the list's headings go h1, h2, h3 without a gap, a skip link, `<main id>`,
+  and an `Export: <title>` group around each card's export buttons (button names stay unchanged).
+- Refactor: `canExportItem` moved to `exportHelpers.ts`; `showsBadge`, `truncate` and the badge
+  texts to `badgeHelpers.ts`. This removes the three `react-refresh/only-export-components`
+  warnings.
+- Contrast: the web app has one dark theme; its measured ratios (all >= AA) are documented in
+  `styles.css` since #51. Not re-measured with a tool.
+- Tests: new `a11y.test.tsx`; three existing tests changed their expected text (the empty-state and
+  shopping-list messages are longer now).
+- Verified: `make verify` and `make e2e` green. **Not verified:** keyboard-only use in a real
+  browser, a screen reader, phone width.
 
 ### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
 

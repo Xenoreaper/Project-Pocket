@@ -136,7 +136,11 @@ describe("the merged list", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Shopping list (1)" }));
 
-    expect(await screen.findByText("None of the selected pages has a recipe.")).toBeVisible();
+    expect(
+      await screen.findByText(
+        /None of the selected pages has a recipe, so there is nothing to buy/,
+      ),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 

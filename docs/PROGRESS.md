@@ -156,7 +156,9 @@ Goal: get data out of the pocket.
   check in both browsers and at phone width)
 - [ ] End-to-end test (Playwright) (#15, ADR 0010; `make e2e` and a CI job implemented, waiting
       for review and a green CI run; extension E2E not included)
-- [ ] Error states, empty states, accessibility pass
+- [~] Error states, empty states, accessibility pass (#16): web app done in code (focus management,
+  live regions, labels, landmarks, heading order, field errors); awaits the humans' keyboard
+  walkthrough and screen reader check; the extension popup/options are not part of it yet
 - [ ] Final documentation, exam-ready walkthrough, demo script
 
 ## Later

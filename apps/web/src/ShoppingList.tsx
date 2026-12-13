@@ -8,7 +8,7 @@
  * and copies.
  */
 import type { ShoppingListResponse, SyncedItem } from "@project-pocket/shared/api";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ShoppingSelection } from "./useShoppingSelection";
 import { saveBlob } from "./download";
 import { AuthExpiredError, downloadShoppingListMarkdown, fetchShoppingList } from "./pocketApi";
@@ -68,6 +68,13 @@ export function ShoppingListBar({ selection, getToken, onExpired }: ShoppingList
   // One line of feedback for download and copy ("Copied.").
   const [notice, setNotice] = useState<{ message: string; isError: boolean } | null>(null);
   const ids = [...selection.selected];
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+
+  // When the merged list has arrived (`panel` is a new object each time), move focus
+  // to its heading. Not for loading/error: those are announced by their live regions.
+  useEffect(() => {
+    if (panel?.status === "ok") resultHeading.current?.focus();
+  }, [panel]);
 
   /** Run a request; a 401 ends the session, other errors become a message. */
   async function guarded<T>(action: (token: string) => Promise<T>): Promise<T | undefined> {
@@ -172,11 +179,18 @@ export function ShoppingListBar({ selection, getToken, onExpired }: ShoppingList
       )}
       {panel?.status === "ok" && (
         <div className="shopping-result">
+          {/* Focus lands here when the list appears, so a keyboard or screen reader user
+              starts reading the result (tabIndex -1: focusable by code, not by Tab). */}
+          <h3 tabIndex={-1} ref={resultHeading}>
+            Shopping list
+          </h3>
           {panel.list.lines.length === 0 ? (
-            <p className="muted">None of the selected pages has a recipe.</p>
+            <p className="muted">
+              None of the selected pages has a recipe, so there is nothing to buy. Tick other
+              recipes and press the button again.
+            </p>
           ) : (
             <>
-              <h3>Shopping list</h3>
               <ul className="shopping-lines">
                 {panel.list.lines.map((line, index) => (
                   <li key={index}>
