@@ -10,6 +10,8 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Storage usage and repair (#26):** built and tested (`make verify`, `make build-all`); real-browser
+  smoke test (README, "Smoke test for storage usage and repair") open.
 - **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
   (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
   extension now deletes the server copy at the next sync (ADR 0012).
@@ -38,6 +40,21 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: Pocket storage usage and repair of invalid records (#26)
+
+- Why: quota errors and corrupted records were handled silently; users could not see either.
+- Done: `lib/storage-health.ts` (scan and repair) and a "Storage" section on the settings page.
+  Usage uses `getBytesInUse` where it exists (Chrome) and a JSON-size estimate otherwise (Firefox
+  has no such method); quota shown as the nominal 10 MB. Invalid records (wrong shape, key does not
+  match id, tombstone of a page that still exists) are listed with a reason; "Repair" asks in the
+  page, and a JSON download of the flagged records is offered first. Only page, category and
+  tombstone keys can be removed; login and settings keys are never touched.
+- Verified: Vitest (usage with and without `getBytesInUse`, each invalid kind, repair removes only
+  flagged records, connection untouched). Not verified: the real browsers (download, layout).
+- Not done: the popup does not show the usage (the settings page does); "orphaned sync states" are
+  not detectable locally and were left out.
+- Next: manual smoke test.
+
 ### 2026-12-13: Shopping list groups the same ingredient across units (#57)
 
 - Why: the first real test of #14 left "1 tsp salt", "1 Prise Salz" and "1 TL Salz" (and "0.75 cup
@@ -55,6 +72,7 @@ coding agent, following `AGENTS.md`.
   the real browser and phone look of the grouping (the humans tick the same three recipes again
   and compare with the earlier list).
 - Next: manual check, then #16 and #17.
+
 ### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
 
 - Why: ADR 0006 left deletions out; a deleted page stayed on the server.

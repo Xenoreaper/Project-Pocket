@@ -189,6 +189,17 @@ browser stores, some PDF viewers) cannot be injected.
 To check for errors, open the extension's console: the **service worker** link on the extension card
 in `chrome://extensions`, or **Inspect** in `about:debugging` for Firefox.
 
+### Smoke test for storage usage and repair
+
+1. Open the extension's settings page. The "Storage" section shows the used size of the pocket,
+   the number of pages and the largest pages. (Firefox shows an estimate marked "About".)
+2. To test the repair, open the extension's console and run
+   `browser.storage.local.set({"pocket:v1:page:broken": 1})` (in Chrome `chrome.storage.local`), then
+   reopen the settings page: the record is listed as invalid.
+3. Click "Download invalid records": a JSON file with the record is saved.
+4. Click "Repair", then "Cancel": nothing is removed. Click "Repair" and "Yes, remove": the record
+   disappears, saved pages and the server connection are unchanged.
+
 ### Connect the extension to a server
 
 Optional; saving pages works without it. The popup shows **Local only. Connect to a server**, which
