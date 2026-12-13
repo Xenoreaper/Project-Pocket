@@ -394,3 +394,14 @@ def test_extract_without_an_edit_needs_no_flag(
     item_id = make_item(anna)
 
     assert client.post(f"/api/items/{item_id}/extract", headers=anna).status_code == 200
+
+
+def test_delete_removes_a_confirmed_done_item(
+    make_item: Callable[..., str], client: TestClient, anna: Headers
+) -> None:
+    """DELETE (#19) also removes an item whose recipe the user edited ("done")."""
+    item_id = make_item(anna)
+    client.put(f"/api/items/{item_id}/recipe", json=edited(), headers=anna)
+
+    assert client.delete(f"/api/items/{item_id}", headers=anna).status_code == 204
+    assert client.get("/api/items", headers=anna).json()["total"] == 0

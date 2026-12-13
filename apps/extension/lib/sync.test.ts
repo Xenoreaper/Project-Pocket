@@ -7,7 +7,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { CONNECTION_KEY, getConnection, type ServerConnection } from "./connection";
-import { getPage, getPages, savePage, updatePage, type SavePageInput } from "./storage";
+import {
+  deletePage,
+  getPage,
+  getPages,
+  getTombstones,
+  savePage,
+  updatePage,
+  type SavePageInput,
+} from "./storage";
 import {
   describeSync,
   isSyncRequest,
@@ -57,14 +65,24 @@ function serverItem(upload: Record<string, unknown>, id = "server-1") {
  * A fake Pocket server. `answer` decides the response per uploaded page; the
  * default accepts every page.
  */
-function fakeServer(answer?: (upload: Record<string, unknown>) => Response | Promise<Response>) {
+function fakeServer(
+  answer?: (upload: Record<string, unknown>) => Response | Promise<Response>,
+  answerDelete: (serverId: string) => Response = () => new Response(null, { status: 204 }),
+) {
   const uploads: Record<string, unknown>[] = [];
-  const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+  /** Server IDs of the `DELETE` requests, in the order they arrived. */
+  const deletes: string[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      const serverId = String(input).split("/").pop() ?? "";
+      deletes.push(serverId);
+      return answerDelete(serverId);
+    }
     const upload = JSON.parse(String(init?.body)) as Record<string, unknown>;
     uploads.push(upload);
     return answer ? await answer(upload) : json(serverItem(upload), 201);
   });
-  return { fetch, uploads };
+  return { fetch, uploads, deletes };
 }
 
 /** Dependencies around a fake server, with access granted. */
@@ -114,7 +132,7 @@ describe("syncPages", () => {
 
     const summary = await syncPages(deps(server));
 
-    expect(summary).toEqual({ synced: 2, failed: 0, remaining: 0 });
+    expect(summary).toEqual({ synced: 2, failed: 0, deleted: 0, remaining: 0 });
     expect((await getPage(page.id))?.sync).toEqual({
       status: "synced",
       serverId: "server-1",
@@ -177,7 +195,7 @@ describe("syncPages", () => {
 
     const summary = await syncPages(deps(server));
 
-    expect(summary).toEqual({ synced: 1, failed: 1, remaining: 1 });
+    expect(summary).toEqual({ synced: 1, failed: 1, deleted: 0, remaining: 1 });
     expect((await getPage(bad.id))?.sync).toEqual({
       status: "error",
       message: "This page is too large to sync.",
@@ -225,6 +243,7 @@ describe("syncPages", () => {
     expect(summary).toEqual({
       synced: 0,
       failed: 0,
+      deleted: 0,
       remaining: 1,
       error: "Not connected to a server.",
     });
@@ -240,6 +259,168 @@ describe("syncPages", () => {
 
     expect(summary.error).toMatch(/no access/);
     expect(server.fetch).not.toHaveBeenCalled();
+  });
+});
+
+/** Save a page and sync it, so it has a server copy (server ID "server-1"). */
+async function syncedPage(url: string) {
+  const page = await seedPage(url);
+  await syncPages(deps(fakeServer()));
+  return page;
+}
+
+describe("deleting synced pages (#19)", () => {
+  it("sends DELETE for a deleted synced page and forgets the tombstone on 204", async () => {
+    /** The whole round trip: delete locally, sync, the server hears about it. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    const server = fakeServer();
+
+    const summary = await syncPages(deps(server));
+
+    expect(server.deletes).toEqual(["server-1"]);
+    const [url, init] = server.fetch.mock.calls[0] ?? [];
+    expect(String(url)).toBe(`${SERVER}/api/items/server-1`);
+    expect(init?.headers).toMatchObject({ Authorization: "Bearer pkt_abc" });
+    expect(summary).toEqual({ synced: 0, failed: 0, deleted: 1, remaining: 0 });
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("treats 404 (already gone) like success", async () => {
+    /** Deleted in the web app first, or an earlier answer got lost. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    const server = fakeServer(undefined, () => new Response(null, { status: 404 }));
+
+    const summary = await syncPages(deps(server));
+
+    expect(summary.deleted).toBe(1);
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("keeps the tombstone on a server error and stops", async () => {
+    /** 5xx: the same request may work later, so it is retried at the next sync. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    const server = fakeServer(undefined, () => new Response(null, { status: 503 }));
+
+    const summary = await syncPages(deps(server));
+
+    expect(summary.error).toMatch(/HTTP 503/);
+    expect(summary.remaining).toBe(1);
+    expect(await getTombstones()).toHaveLength(1);
+  });
+
+  it("keeps the tombstone when offline and sends it with the next sync", async () => {
+    /** The acceptance case: delete offline, sync later. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    const offline = { ...deps(fakeServer()), fetch: vi.fn().mockRejectedValue(new TypeError()) };
+
+    const failed = await syncPages(offline);
+    expect(failed.error).toMatch(/could not be reached/);
+    expect(await getTombstones()).toHaveLength(1);
+
+    const server = fakeServer();
+    const later = await syncPages(deps(server));
+    expect(server.deletes).toEqual(["server-1"]);
+    expect(later.deleted).toBe(1);
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("stops on 401, logs out and drops the tombstones", async () => {
+    /** An expired login ends the connection; the deletion was meant for that login. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    const server = fakeServer(undefined, () => new Response(null, { status: 401 }));
+
+    const summary = await syncPages(deps(server));
+
+    expect(summary.error).toMatch(/log in again/);
+    expect(await getConnection()).toBeUndefined();
+    expect(await getTombstones()).toEqual([]);
+  });
+
+  it("keeps the tombstone on another refusal but still uploads pages", async () => {
+    /** E.g. a proxy answering 405: one stuck deletion must not block the uploads. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    await seedPage("https://example.com/b");
+    const server = fakeServer(undefined, () => new Response(null, { status: 405 }));
+
+    const summary = await syncPages(deps(server));
+
+    expect(summary).toEqual({ synced: 1, failed: 1, deleted: 0, remaining: 1 });
+    expect(await getTombstones()).toHaveLength(1);
+  });
+
+  it("never sends DELETE for a page that was not synced", async () => {
+    /** The page is simply gone; the server never saw it. */
+    await connect();
+    const page = await seedPage("https://example.com/a");
+    await deletePage(page.id);
+    const server = fakeServer();
+
+    await syncPages(deps(server));
+
+    expect(server.fetch).not.toHaveBeenCalled();
+  });
+
+  it("deletes the server copy of a synced page that was edited before the delete", async () => {
+    /** The edit made the page "pending", but it still knows its server copy. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await updatePage(page.id, { note: "changed" });
+    await deletePage(page.id);
+    const server = fakeServer();
+
+    await syncPages(deps(server));
+
+    expect(server.deletes).toEqual(["server-1"]);
+    expect(server.uploads).toEqual([]);
+  });
+
+  it("deletes first, then uploads a page that was saved again after the deletion", async () => {
+    /** Re-saved URL: the old item must go before the new page is uploaded. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    await seedPage("https://example.com/a");
+    const order: string[] = [];
+    const server = fakeServer(
+      (upload) => {
+        order.push("upload");
+        return json(serverItem(upload, "server-2"), 201);
+      },
+      () => {
+        order.push("delete");
+        return new Response(null, { status: 204 });
+      },
+    );
+
+    const summary = await syncPages(deps(server));
+
+    expect(order).toEqual(["delete", "upload"]);
+    expect(summary).toEqual({ synced: 1, failed: 0, deleted: 1, remaining: 0 });
+    expect((await getPages())[0]?.sync).toMatchObject({ status: "synced", serverId: "server-2" });
+  });
+
+  it("clears the tombstones when the user logs out", async () => {
+    /** The next login may be another server or account. */
+    await connect();
+    const page = await syncedPage("https://example.com/a");
+    await deletePage(page.id);
+    const { disconnect } = await import("./connection");
+
+    await disconnect({ fetch: vi.fn().mockResolvedValue(new Response(null)), now: () => NOW });
+
+    expect(await getTombstones()).toEqual([]);
   });
 });
 
@@ -278,10 +459,17 @@ describe("helpers", () => {
   });
 
   it.each<[SyncSummary, string]>([
-    [{ synced: 3, failed: 0, remaining: 0 }, "Done: 3 synced."],
-    [{ synced: 1, failed: 1, remaining: 1 }, "Done: 1 synced, 1 failed, 1 still to sync."],
+    [{ synced: 3, failed: 0, deleted: 0, remaining: 0 }, "Done: 3 synced."],
     [
-      { synced: 0, failed: 0, remaining: 2, error: "Offline." },
+      { synced: 0, failed: 0, deleted: 2, remaining: 0 },
+      "Done: 0 synced, 2 deleted on the server.",
+    ],
+    [
+      { synced: 1, failed: 1, deleted: 0, remaining: 1 },
+      "Done: 1 synced, 1 failed, 1 still to sync.",
+    ],
+    [
+      { synced: 0, failed: 0, deleted: 0, remaining: 2, error: "Offline." },
       "Offline. (0 synced, 2 still to sync)",
     ],
   ])("describes %j", (summary, text) => {

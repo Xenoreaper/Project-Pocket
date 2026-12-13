@@ -26,6 +26,7 @@ import {
   getPages,
   needsSync,
   renameCategory,
+  serverIdOf,
   updatePage,
 } from "../../lib/storage";
 import CategoryManager from "./CategoryManager";
@@ -205,9 +206,11 @@ export default function App() {
 
   /** Confirm and delete a page. `window.confirm` is available in a popup. */
   async function handleDelete(page: SavedPage): Promise<void> {
-    // Deleting is local only (M2): a synced copy stays on the server, so say so.
+    // A page with a server copy is deleted there too, at the next sync (issue #19).
     const serverNote =
-      page.sync.status === "synced" ? " It stays on the server until you delete it there." : "";
+      serverIdOf(page) !== undefined
+        ? " It will also be deleted on the server at the next sync."
+        : "";
     const confirmed = window.confirm(`Delete "${page.title}" from your pocket?${serverNote}`);
     if (!confirmed) {
       return;

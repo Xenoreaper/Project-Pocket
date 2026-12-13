@@ -10,6 +10,9 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
+  (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
+  extension now deletes the server copy at the next sync (ADR 0012).
 - **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
   awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
   list (#14) done; M6 started (Playwright E2E #15 built, waiting for review; contrast and buttons
@@ -32,6 +35,26 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
+
+- Why: ADR 0006 left deletions out; a deleted page stayed on the server.
+- Backend: `DELETE /api/items/{id}` (owner only, 204; 404 for unknown and foreign IDs; the delete
+  wins even over edits made on the server). The contract snapshot was refreshed.
+- Extension: `deletePage` writes a tombstone (`pocket:v1:deleted:<id>`) for pages with a server
+  copy; `syncPages` sends the deletions BEFORE the uploads (a re-saved URL would otherwise merge into
+  the old server item). 204/404 remove the tombstone, offline/5xx keep it and stop, 401 logs out, other
+  4xx keep it without blocking uploads. Auto sync reacts to a new tombstone. Logout clears tombstones.
+  `SyncState` `pending` now keeps the optional `serverId`, so edit-then-delete still finds the copy.
+  The popup confirmation says the server copy is deleted at the next sync. `SyncSummary` has a new
+  field `deleted`.
+- Decisions and limits: ADR 0012 (the web app does not delete yet, so an item deleted there is
+  re-uploaded if the extension still has the page and edits it).
+- Verified: `make verify` (backend 376 tests, extension/shared/web Vitest with coverage) and
+  `make build-all` green. **Not verified:** the real browsers (Chrome, Firefox) and a real server;
+  smoke test in the README.
+- Expected conflicts: `apps/extension/entrypoints/background.ts` was not changed here.
+- Next: confirm in the browsers; a Delete button in the web app (follow-up).
 
 ### 2026-12-13: Clearer contrast, visible buttons, exports in the detail view (#51)
 
