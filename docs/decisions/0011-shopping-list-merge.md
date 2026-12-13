@@ -34,7 +34,8 @@ never drop a line.**
 4. **Merging.** Lines are added only if both have an amount, the **name is equal** (ignoring case
    and spaces; the first spelling is shown) and the **unit is equal**. The name is compared in full:
    "Zwiebel" and "Zwiebel, fein gehackt" stay two lines (no stemming, no plural folding, no word
-   lists: they would be wrong often enough to matter).
+   lists: they would be wrong often enough to matter). _Adding_ stays this strict; the looser
+   matching of rule 10 only decides which lines sit next to each other.
 5. **Unit conversion: only g <-> kg and ml <-> l.** They are exact and identical everywhere. A sum of
    1000 or more is shown in kg / l ("600 g + 0.5 kg" gives "1.1 kg"). Everything else (EL <-> TL,
    cup <-> ml, "1 Zwiebel" <-> "150 g Zwiebel") depends on country or ingredient and stays separate:
@@ -57,10 +58,38 @@ never drop a line.**
    with the lines, "Download as Markdown" and "Copy" (the clipboard gets the same Markdown text).
    The selection survives paging but not leaving the list.
 
+10. **Grouping (issue #57).** Feedback from the first real test: "1 tsp salt", "1 Prise Salz" and
+    "1 TL Salz" ended up apart. Every line now gets a **group key** from its name (`ingredient_key`):
+    lower case and without accents ("Äpfel" = "Apfel"); brackets and everything after the first
+    comma ignored ("Mehl, Type 405" = "Mehl", "Zwiebel (rot)" = "Zwiebel"); surrounding punctuation
+    removed; the **last word folded to its singular** with a few rules, each keeping a stem of
+    at least four letters (three for "-s"): English "-ies" to "-y", "-oes/-ches/-shes/-xes/-zes"
+    without "es", other "-s" without "s" (not "-ss/-us/-is": "Reis", "Mais" stay), German "-ln/-rn"
+    without "n" (Zwiebeln), "-en" without "en" and a final "-e" dropped (Tomaten = Tomate); then a
+    **tiny synonym table** of ten pairs: salt/Salz, pepper/Pfeffer, sugar/Zucker, flour/Mehl,
+    egg/Ei/Eier, onion/Zwiebel, garlic/Knoblauch, milk/Milch, water/Wasser. Reason for the table:
+    these appear in almost every recipe in both languages and cannot be derived by rules; a longer
+    list would start guessing. Lines with the same key form a **group**: groups are ordered by the
+    alphabetically first name in the group, inside a group the lines with an amount come first
+    (ordered by unit, then name), then lines without one. **Grouping only reorders.** Amounts are
+    still added by rule 4 and 5 only, so "2 Eier" and "1 Ei" are adjacent but stay two lines, and
+    a wrong group costs only adjacency, never a wrong amount.
+    **What stays apart on purpose:** compound words ("Zwiebel" and "Frühlingszwiebel", "Zucker" and
+    "Puderzucker"), anything with more words ("Mehl" and "Weizenmehl Type 405", "Zucker" and "brauner
+    Zucker", "chopped parsley" and "Petersilie"). **What joins on purpose although it differs:** a
+    comma note is ignored, so "Mehl, Type 405" and "Mehl, Type 550" sit in the group "Mehl" (still
+    separate lines); a bare "pepper"/"peppers" is read as black pepper.
+    API: each line carries `group` (display name of its group, the same for all its lines;
+    additive, old clients ignore it); consecutive lines with the same `group` belong together.
+    Markdown: still one `- [ ]` per line, with a blank line before and after a group of several
+    lines (a plain label would break the checklist). Web: such a group gets a bar on the left.
+
 ## Consequences
 
-- Known limits: no plural folding ("Ei"/"Eier" stay apart), no synonyms, no adjective removal, no
-  unit conversion beyond g/kg and ml/l, amounts printed with a dot and at most three decimals
+- Known limits: plural folding and synonyms only for grouping, not for adding (rule 10); no
+  adjective removal ("chopped parsley" is not grouped with "Petersilie"); the plural rules are
+  heuristics (irregular plurals such as "Eier" need a table entry; a missed group only costs
+  adjacency); no unit conversion beyond g/kg and ml/l, amounts printed with a dot and at most three decimals
   (`1/3` becomes `0.333`), lines of other languages work only as far as the unit list covers them.
   The user sees every source, so a wrong merge is easy to spot; a missed merge only costs a line.
 - Adding a unit is one entry in `_UNITS`; adding a conversion needs a new rule here first.

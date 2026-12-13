@@ -269,6 +269,7 @@
     "ShoppingLineResponse": {
       "properties": [
         "amount",
+        "group",
         "name",
         "sources",
         "text",
@@ -276,6 +277,7 @@
       ],
       "required": [
         "amount",
+        "group",
         "name",
         "sources",
         "text",

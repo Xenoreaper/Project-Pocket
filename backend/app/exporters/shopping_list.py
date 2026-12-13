@@ -7,12 +7,17 @@ up lines with the same ingredient. The rules are deliberately conservative (ADR 
 when a line is not clearly understood it stays a separate line, because a shopping list
 that silently loses or wrongly adds an item is worse than one that is a little long.
 
+Lines of the same ingredient are also placed next to each other ("1 TL Salz", "1 Prise
+Salz", "1 tsp salt"), see `ingredient_key`. Grouping only changes the order and never
+converts or adds anything across units.
+
 The module is pure: no database, no network, no randomness. The same input always gives
 the same output.
 """
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -242,6 +247,9 @@ class ShoppingLine:
     unit: str | None
     name: str
     sources: list[str] = field(default_factory=list)
+    # Shown name of the ingredient group the line belongs to (the same for every line of the
+    # group; see `_group_lines`). Empty only for a line built by hand.
+    group: str = ""
 
     @property
     def text(self) -> str:
@@ -283,16 +291,149 @@ class _Group:
     sources: list[str] = field(default_factory=list)
 
 
+def _strip_accents(text: str) -> str:
+    """
+    Remove accents: "Äpfel" -> "Apfel", "Frühling" -> "Fruhling".
+
+    NFKD splits "Ä" into "A" plus a combining mark; dropping the marks leaves the base letter.
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
 def _sort_key(line: ShoppingLine) -> tuple[str, str, str]:
     """
     Sort case-insensitively and without accents ("Äpfel" next to "Apfel", not after "Z").
 
-    NFKD splits "Ä" into "A" plus a combining mark; dropping the marks leaves the base
-    letter. Unit and amount break ties, so the order is the same on every run.
+    Unit and amount break ties, so the order is the same on every run.
     """
-    decomposed = unicodedata.normalize("NFKD", line.name.casefold())
-    name = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return (name, (line.unit or "").casefold(), line.amount or "")
+    return (_strip_accents(line.name.casefold()), (line.unit or "").casefold(), line.amount or "")
+
+
+# --------------------------------------------------------------------------- #
+# Grouping the same ingredient (ADR 0011, rule 10)
+# --------------------------------------------------------------------------- #
+
+# A small explicit synonym table, German <-> English, for the ingredients that appear in
+# almost every recipe. Keys are the normalised, plural-folded forms (see `ingredient_key`);
+# the value is the shared group key. Deliberately tiny: a word list that grows by guesses
+# produces wrong groups, and a missed group only costs one line that is not adjacent.
+_SYNONYMS = {
+    "salt": "salz",
+    "pepper": "pfeffer",
+    "sugar": "zucker",
+    "flour": "mehl",
+    "egg": "ei",
+    "eier": "ei",  # the German plural of "Ei" is irregular, so it is listed, not folded
+    "onion": "zwiebel",
+    "garlic": "knoblauch",
+    "milk": "milch",
+    "water": "wasser",
+}
+
+# Words that end in "s" without being a plural ("Reis", "Mais", "Couscous", "Kress").
+_NOT_PLURAL_S = ("ss", "us", "is")
+# English plural endings where "-es" is the plural: tomatoes, radishes, peaches, boxes.
+_ES_ENDINGS = ("oes", "ches", "shes", "xes", "zes", "sses")
+
+
+def _fold_plural(word: str) -> str:
+    """
+    Reduce a plural to its singular with a few safe rules, so both forms get one key.
+
+    Only the key is changed, never the text the user sees. Each rule keeps a stem of at least
+    four letters (three for "-s"), so short words ("Ei", "Reis", "Hefe", "Tee") are never cut.
+    The result need not be a correct word ("Tomaten" and "Tomate" both become "tomat"); it only
+    has to be the same for the singular and the plural of one ingredient.
+
+    - English: "-ies" -> "y" (berries), "-oes/-ches/-shes/-xes/-zes" without "es" (tomatoes),
+      other "-s" without "s" (onions, peas), except "-ss/-us/-is".
+    - German: "-ln"/"-rn" without "n" (Zwiebeln, Mandeln), "-en" without "en" (Tomaten,
+      Erbsen), a final "-e" is dropped (Tomate, Erbse), so singular and plural meet.
+    - Umlauts are already gone when this runs ("Äpfel" is "apfel").
+    """
+    if not word.replace("-", "").isalpha():
+        return word  # "405", "2%": not a word
+    if word.endswith("ies") and len(word) - 3 >= 3:
+        word = word[:-3] + "y"
+    elif word.endswith(_ES_ENDINGS) and len(word) - 2 >= 4:
+        word = word[:-2]
+    elif word.endswith("s") and not word.endswith(_NOT_PLURAL_S) and len(word) - 1 >= 3:
+        word = word[:-1]
+    if word.endswith(("ln", "rn")) and len(word) - 1 >= 4:
+        return word[:-1]
+    if word.endswith("en") and len(word) - 2 >= 4:
+        return word[:-2]
+    if word.endswith("e") and len(word) - 1 >= 4:
+        return word[:-1]
+    return word
+
+
+def ingredient_key(name: str) -> str:
+    """
+    Return the key under which lines of the same ingredient are grouped.
+
+    The key is built from the name only, in these steps (ADR 0011):
+    1. lower case and without accents ("Äpfel" -> "apfel", "ß" -> "ss");
+    2. notes in brackets and everything after the first comma are ignored
+       ("Mehl, Type 405" -> "mehl", "Zwiebel (rot)" -> "zwiebel");
+    3. surrounding punctuation and extra spaces are removed;
+    4. the last word is folded to its singular (`_fold_plural`);
+    5. the explicit synonym table maps the result ("salt" -> "salz").
+
+    Nothing else is guessed. Compound words are not split, so "Zwiebel" and
+    "Frühlingszwiebel" stay apart; several words stay several words, so "Mehl" and
+    "Weizenmehl Type 405" stay apart.
+
+    Args:
+        name: the ingredient name of a line (without amount and unit).
+
+    Returns:
+        The group key; the cleaned-up lower-case name if nothing is left after cleaning.
+    """
+    plain = _strip_accents(name.casefold())
+    # `\([^)]*\)` is a bracket note; `split(",")[0]` keeps the text before the first comma.
+    head = re.sub(r"\([^)]*\)", " ", plain).split(",")[0]
+    # Other punctuation becomes a space; hyphens stay ("bio-zitrone").
+    words = [word.strip("-_") for word in re.sub(r"[^\w\s-]", " ", head).split()]
+    words = [word for word in words if word]
+    if not words:
+        return " ".join(plain.split())
+    words[-1] = _fold_plural(words[-1])
+    key = " ".join(words)
+    return _SYNONYMS.get(key, key)
+
+
+def _group_lines(lines: list[ShoppingLine]) -> list[ShoppingLine]:
+    """
+    Put lines of the same ingredient next to each other and label them with a group name.
+
+    The group is shown under the name of its alphabetically first member ("salt" for "salt"
+    and "Salz"); this does not depend on the order of the recipes. Groups are ordered by that
+    name. Inside a group the lines that have an amount come first (by unit), then the lines
+    without one. Lines are only reordered, never changed or merged.
+    """
+    members: dict[str, list[ShoppingLine]] = {}
+    for line in lines:
+        members.setdefault(ingredient_key(line.name), []).append(line)
+
+    def group_order(item: tuple[str, list[ShoppingLine]]) -> tuple[tuple[str, str, str], str]:
+        """Order groups by the sort key of their first member; the group key breaks ties."""
+        return (min(_sort_key(line) for line in item[1]), item[0])
+
+    def line_order(line: ShoppingLine) -> tuple[bool, str, str, str]:
+        """Inside a group: lines with an amount (False) first, then unit, name, amount."""
+        name, unit, amount = _sort_key(line)
+        return (line.amount is None, unit, name, amount)
+
+    ordered: list[ShoppingLine] = []
+    for _, group in sorted(members.items(), key=group_order):
+        group.sort(key=line_order)
+        label = min(group, key=_sort_key).name
+        for line in group:
+            line.group = label
+        ordered.extend(group)
+    return ordered
 
 
 def merge_ingredients(recipes: Sequence[tuple[str, Sequence[str]]]) -> list[ShoppingLine]:
@@ -307,8 +448,10 @@ def merge_ingredients(recipes: Sequence[tuple[str, Sequence[str]]]) -> list[Shop
       understand is kept as its own line. Identical text lines (same words, ignoring
       case) are listed once with both sources ("Salz" from two recipes).
     - No line is ever dropped, except an empty one.
-    - The result is sorted alphabetically by name, then unit, so it does not depend on the
-      order of the recipes.
+    - Lines of the same ingredient (`ingredient_key`) are placed together as one group, in
+      alphabetical order of the groups. Inside a group the lines with an amount come first
+      (by unit), then the lines without one. Nothing is converted or added across units. The
+      result does not depend on the order of the recipes.
 
     Args:
         recipes: pairs of (recipe name, its ingredient lines), in the order the user picked.
@@ -344,8 +487,7 @@ def merge_ingredients(recipes: Sequence[tuple[str, Sequence[str]]]) -> list[Shop
         if unit in ("g", "ml"):
             total, unit = _with_unit_scale(total, unit)
         lines.append(ShoppingLine(format_amount(total), unit, group.name, group.sources))
-    lines.sort(key=_sort_key)
-    return lines
+    return _group_lines(lines)
 
 
 # --------------------------------------------------------------------------- #
@@ -363,7 +505,17 @@ def render_markdown(lines: Sequence[ShoppingLine], recipe_names: Sequence[str]) 
     nothing here can run.
     """
     parts = ["# Shopping list", ""]
-    parts.extend(f"- [ ] {line.text}" for line in lines)
+    # Group sizes: a group with several lines is set off by a blank line before and after,
+    # so "1 TL Salz / 1 Prise Salz / 1 tsp salt" reads as one block. Single lines stay
+    # tight. A blank line inside a Markdown list is still a valid checklist.
+    sizes = Counter(line.group for line in lines)
+    previous_group: str | None = None
+    for line in lines:
+        starts_group = previous_group is not None and line.group != previous_group
+        if starts_group and (sizes[line.group] > 1 or sizes[str(previous_group)] > 1):
+            parts.append("")
+        parts.append(f"- [ ] {line.text}")
+        previous_group = line.group
     if recipe_names:
         parts.extend(["", "## Recipes", ""])
         # Recipe names come from web pages: collapse line breaks so they cannot break the list.

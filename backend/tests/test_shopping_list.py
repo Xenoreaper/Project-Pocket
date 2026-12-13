@@ -19,6 +19,7 @@ from sqlmodel import Session
 from app.exporters.shopping_list import (
     ShoppingLine,
     format_amount,
+    ingredient_key,
     merge_ingredients,
     parse_ingredient,
     render_markdown,
@@ -239,7 +240,195 @@ def test_a_recipe_is_listed_once_per_line() -> None:
     assert [line.sources for line in lines] == [["A"], ["A"]]
 
 
+# --- grouping the same ingredient (#57) -----------------------------------------------
+
+# Lines from a real test (2026-12-13), in the order the recipes gave them.
+REAL_LINES = [
+    ("Soup", ["1 tsp salt", "0.75 cup panko", "chopped parsley"]),
+    ("Fish", ["1 Prise Salz", "150 g Panko", "1 Frühlingszwiebeln"]),
+    ("Cake", ["1 TL Salz", "Etwas Puderzucker zum Bestäuben"]),
+]
+
+
+def test_real_test_lines_are_grouped_and_nothing_is_converted() -> None:
+    """The salt lines and the panko lines sit together; no unit is converted or added."""
+    result = merge_ingredients(REAL_LINES)
+    result_texts = [line.text for line in result]
+
+    # Group order is alphabetical by the group's first name.
+    assert result_texts == [
+        "chopped parsley",
+        "Etwas Puderzucker zum Bestäuben",
+        "1 Frühlingszwiebeln",
+        "0.75 cup panko",
+        "150 g Panko",
+        "1 Prise Salz",
+        "1 TL Salz",
+        "1 tsp salt",
+    ]
+    salt = [line for line in result if "alz" in line.text or "salt" in line.text]
+    assert len({line.group for line in salt}) == 1
+    panko = [line for line in result if "anko" in line.text]
+    assert len({line.group for line in panko}) == 1
+    assert salt[0].group != panko[0].group
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Salz", "SALZ"),
+        ("Äpfel", "Apfel"),
+        ("Zwiebeln", "Zwiebel"),
+        ("Kartoffeln", "Kartoffel"),
+        ("Tomaten", "Tomate"),
+        ("Erbsen", "Erbse"),
+        ("potatoes", "potato"),
+        ("berries", "berry"),
+        ("onions", "onion"),
+        ("Panko", "panko,"),
+        ("Mehl, Type 405", "Mehl"),
+        ("Zwiebel (rot)", "Zwiebel"),
+        ("  *Salz.", "Salz"),
+        ("Nüsse", "Nuss"),
+        ("Rote Zwiebeln", "rote zwiebel"),
+    ],
+)
+def test_ingredient_key_ignores_case_accents_plurals_and_notes(first: str, second: str) -> None:
+    """Spellings of one ingredient get the same key."""
+    assert ingredient_key(first) == ingredient_key(second)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("salt", "Salz"),
+        ("pepper", "Pfeffer"),
+        ("sugar", "Zucker"),
+        ("flour", "Mehl"),
+        ("egg", "Ei"),
+        ("eggs", "Eier"),
+        ("Ei", "Eier"),
+        ("onions", "Zwiebel"),
+        ("garlic", "Knoblauch"),
+        ("milk", "Milch"),
+        ("water", "Wasser"),
+    ],
+)
+def test_synonyms_join_german_and_english(first: str, second: str) -> None:
+    """The small synonym table joins the common German/English pairs."""
+    assert ingredient_key(first) == ingredient_key(second)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Zwiebel", "Frühlingszwiebel"),
+        ("Zwiebeln", "Frühlingszwiebeln"),
+        ("Mehl", "Weizenmehl Type 405"),
+        ("Mehl", "Weizenmehl"),
+        ("Ei", "Eis"),
+        ("Ei", "Eiweiß"),
+        ("Reis", "Reismehl"),
+        ("Reis", "Rei"),
+        ("Mais", "Mai"),
+        ("Salz", "Salzburger Nockerl"),
+        ("Zucker", "Puderzucker"),
+        ("Zucker", "brauner Zucker"),
+        ("Butter", "Erdnussbutter"),
+        ("Nuss", "Nudel"),
+        ("Hefe", "Heft"),
+        ("Tee", "Teer"),
+        ("Pfeffer", "Paprika"),
+        ("Olive", "Olivenöl"),
+        ("2-3 Zwiebeln", "Zwiebeln"),
+    ],
+)
+def test_ingredient_key_keeps_different_ingredients_apart(first: str, second: str) -> None:
+    """Compound words, extra words and short look-alikes never end up in one group."""
+    assert ingredient_key(first) != ingredient_key(second)
+
+
+def test_short_words_are_not_cut_by_the_plural_rules() -> None:
+    """Words under the stem limit stay as they are ("Reis" is not a plural)."""
+    assert ingredient_key("Reis") == "reis"
+    assert ingredient_key("Hefe") == "hefe"
+    assert ingredient_key("Tee") == "tee"
+    assert ingredient_key("Ei") == "ei"
+
+
+def test_key_of_a_name_that_is_only_punctuation_does_not_crash() -> None:
+    """A name with nothing left after cleaning falls back to the plain text."""
+    assert ingredient_key("(optional)") == "(optional)"
+    assert ingredient_key("") == ""
+
+
+def test_inside_a_group_amount_lines_come_first_then_lines_without_amount() -> None:
+    """Summed lines per unit first (by unit), the text lines of the same ingredient last."""
+    lines = merge_ingredients(
+        [("A", ["Salz", "1 TL Salz", "2 TL salt"]), ("B", ["1 Prise Salz", "3 TL Salz", "Pfeffer"])]
+    )
+
+    # The two "TL" lines have different names, so they are not added; they are adjacent.
+    assert [line.text for line in lines] == [
+        "Pfeffer",
+        "1 Prise Salz",
+        "2 TL salt",
+        "4 TL Salz",
+        "Salz",
+    ]
+    assert lines[1].group == lines[4].group != lines[0].group
+
+
+def test_same_unit_across_spellings_is_still_only_added_for_equal_names() -> None:
+    """Grouping only orders: "2 Eier" and "1 egg" are adjacent but not added to "3 Eier"."""
+    lines = merge_ingredients([("A", ["2 Eier", "1 Ei", "1 egg"])])
+
+    assert sorted(line.text for line in lines) == ["1 Ei", "1 egg", "2 Eier"]
+    assert len({line.group for line in lines}) == 1
+
+
+def test_group_order_does_not_depend_on_the_recipe_order() -> None:
+    """Reversed recipes give the same lines, groups and labels."""
+    first = merge_ingredients(REAL_LINES)
+    second = merge_ingredients(list(reversed(REAL_LINES)))
+
+    assert [(line.text, line.group) for line in first] == [
+        (line.text, line.group) for line in second
+    ]
+
+
+def test_lines_of_different_groups_have_different_group_names() -> None:
+    """The web groups consecutive lines by `group`, so two groups must never share a name."""
+    lines = merge_ingredients(REAL_LINES)
+
+    seen: list[str] = []
+    for line in lines:
+        if not seen or seen[-1] != line.group:
+            assert line.group not in seen
+            seen.append(line.group)
+
+
 # --- render_markdown ----------------------------------------------------------------
+
+
+def test_markdown_sets_off_groups_of_several_lines_with_blank_lines() -> None:
+    """Every line stays a `- [ ]` task; a blank line sits around a multi-line group only."""
+    markdown = render_markdown(merge_ingredients(REAL_LINES), ["Soup", "Fish", "Cake"])
+
+    assert markdown == (
+        "# Shopping list\n\n"
+        "- [ ] chopped parsley\n"
+        "- [ ] Etwas Puderzucker zum Bestäuben\n"
+        "- [ ] 1 Frühlingszwiebeln\n"
+        "\n"
+        "- [ ] 0.75 cup panko\n"
+        "- [ ] 150 g Panko\n"
+        "\n"
+        "- [ ] 1 Prise Salz\n"
+        "- [ ] 1 TL Salz\n"
+        "- [ ] 1 tsp salt\n"
+        "\n## Recipes\n\n- Soup\n- Fish\n- Cake\n"
+    )
 
 
 def test_markdown_is_a_checklist_with_the_recipes_listed() -> None:
@@ -333,6 +522,7 @@ def test_merges_two_recipes(
         "name": "Mehl",
         "text": "650 g Mehl",
         "sources": ["Pasta", "Brot"],
+        "group": "Mehl",
     }
     assert [line["text"] for line in body["lines"]] == ["650 g Mehl", "1 Prise Salz", "Wasser"]
 

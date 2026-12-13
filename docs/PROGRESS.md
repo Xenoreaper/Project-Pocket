@@ -142,6 +142,8 @@ Goal: get data out of the pocket.
       (URL + token from environment, never committed)
 - [x] Shopping-list export: merge ingredients of selected recipes, Markdown download and copy
       (#14, ADR 0011; manual browser check open)
+- [x] Shopping list: lines of the same ingredient in different units are grouped (#57, ADR 0011
+      rule 10; manual browser check open)
 - [x] Tests for every exporter; no real Mealie instance required in tests
 
 **Acceptance criteria:**

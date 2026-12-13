@@ -266,6 +266,8 @@ export interface ShoppingLineResponse {
   text: string;
   /** Names of the recipes the line came from. */
   sources: string[];
+  /** Display name of the ingredient group; consecutive lines with the same value belong together. */
+  group: string;
 }
 
 /** An ID that contributed no recipe: "no_recipe" (not extracted) or "not_found". */
@@ -457,6 +459,7 @@ export function isShoppingListResponse(value: unknown): value is ShoppingListRes
         isStringOrNull(line.unit) &&
         typeof line.name === "string" &&
         typeof line.text === "string" &&
+        typeof line.group === "string" &&
         Array.isArray(line.sources) &&
         line.sources.every((source) => typeof source === "string"),
     ) &&

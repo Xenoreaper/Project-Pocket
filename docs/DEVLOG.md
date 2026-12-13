@@ -15,7 +15,7 @@ coding agent, following `AGENTS.md`.
   extension now deletes the server copy at the next sync (ADR 0012).
 - **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
   awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
-  list (#14) done; M6 started (Playwright E2E #15 built, waiting for review; contrast and buttons
+  list (#14) done, ingredient grouping (#57) built; M6 started (Playwright E2E #15 built, waiting for review; contrast and buttons
   #51 built).
 - **Works (tested by the humans 2026-12-13, Chromium + Firefox + phone):** saving and automatic
   sync; Keycloak login in Firefox without a per-install origin; background extraction with status
@@ -38,6 +38,23 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: Shopping list groups the same ingredient across units (#57)
+
+- Why: the first real test of #14 left "1 tsp salt", "1 Prise Salz" and "1 TL Salz" (and "0.75 cup
+  panko" / "150 g Panko") spread over the list.
+- What: `ingredient_key` in `backend/app/exporters/shopping_list.py` builds a key per line (lower
+  case, no accents, bracket and comma notes ignored, a few plural rules on the last word, a
+  10-word German/English synonym table). Lines with the same key are placed together: lines with
+  an amount first (by unit), then lines without. The merge itself is unchanged: nothing is
+  converted or added across units. The API adds `group` to each line (additive); Markdown puts a
+  blank line around groups of several lines (still one `- [ ]` per line); the web panel marks
+  such groups with a bar on the left. ADR 0011 rule 10 records the rules and limits. The real test
+  lines are a pytest fixture.
+- Verified: `make verify` (see the pull request for the result); backend and Vitest tests for the
+  fixture, plural and synonym cases, false-merge guards, ordering and Markdown. Not verified:
+  the real browser and phone look of the grouping (the humans tick the same three recipes again
+  and compare with the earlier list).
+- Next: manual check, then #16 and #17.
 ### 2026-12-13: Deleting a synced page deletes it on the server too (#19)
 
 - Why: ADR 0006 left deletions out; a deleted page stayed on the server.
