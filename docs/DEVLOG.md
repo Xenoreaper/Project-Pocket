@@ -11,6 +11,8 @@ coding agent, following `AGENTS.md`.
 ## Current state
 
 - **Sign-up page (#27):** built and tested; the look in a real browser is unchecked.
+- **Web delete (#62):** built and tested (Vitest); "Delete" in the web detail view with an in-page
+  confirmation. Waiting for a real-browser check.
 - **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
   (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
   extension now deletes the server copy at the next sync (ADR 0012).
@@ -57,6 +59,17 @@ coding agent, following `AGENTS.md`.
   see the pull request for `make verify` and `make e2e`. Not verified: look in a real browser and
   at phone width.
 - Next: review and manual check.
+### 2026-12-13: Delete a saved page in the web app (#62)
+
+- Why: #19 added `DELETE /api/items/{id}`, but the web app had no Delete button.
+- What: `deleteItem` in `pocketApi.ts`; `ItemDetail.tsx` has a Delete button, an in-page question
+  (`role="alertdialog"`, no `window.confirm`) that warns the extension may upload the page again
+  (ADR 0012), focus moves to "Keep it" and back to "Delete" on cancel. Success and 404 (already
+  gone) go back to the list, which reloads; 401 uses the expiry handling; other errors show
+  `role="alert"`.
+- Verified: `src/ItemDelete.test.tsx` (6 tests: ask, cancel, success, 404, error, 401);
+  `make verify` green. Delete is hidden while the edit form is open (reviewer finding).
+  Not verified: real browser.
 
 ### 2026-12-13: Error and empty states, accessibility pass of the web app (#16)
 
