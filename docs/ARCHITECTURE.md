@@ -314,16 +314,18 @@ Recipe and `POCKET_LLM_PROVIDER` is set, `app/extraction/llm_recipe.py` asks the
 leaves the server) and validates the answer with the same `Recipe` model; `Recipe.source` is `script`,
 `llm` or `manual`, stored inside `extraction_data` (no extra column). Invalid output is stored as `failed`.
 
-| Field                               | Meaning                                                                             |
-| ----------------------------------- | ----------------------------------------------------------------------------------- |
-| `id`, `url`, `title`, `description` | Identity and basic page metadata                                                    |
-| `category`                          | `recipes`, `diy`, `lyrics`, `other` or `custom:<uuid>`                              |
-| `tags[]`                            | Free-form labels, used for filtering                                                |
-| `note`                              | User's own note                                                                     |
-| `savedAt`, `updatedAt`              | Timestamps (UTC ISO strings)                                                        |
-| `snapshot`                          | Bounded JSON-LD + cleaned text captured from the page                               |
-| `recipe`                            | Server-side only: structured recipe (name, ingredients, steps, yield, times, image) |
-| `extractionStatus`                  | Server-side only: `pending`, `ok`, `failed`, `not_applicable` or `done`             |
+| Field                               | Meaning                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `id`, `url`, `title`, `description` | Identity and basic page metadata                                                           |
+| `category`                          | `recipes`, `diy`, `lyrics`, `other` or `custom:<uuid>`                                     |
+| `tags[]`                            | Free-form labels, used for filtering                                                       |
+| `note`                              | User's own note                                                                            |
+| `savedAt`, `updatedAt`              | Timestamps (UTC ISO strings)                                                               |
+| `snapshot`                          | Bounded JSON-LD + cleaned text captured from the page                                      |
+| `recipe`                            | Server-side only: structured recipe (name, ingredients, steps, yield, times, image)        |
+| `extractionStatus`                  | Server-side only: `pending`, `ok`, `failed`, `not_applicable` or `done`                    |
+| `recipeSource`, `recipeProblems`    | List summary (#50): `script`/`llm`/`manual`; `no_steps`/`no_ingredients`/`missing_amounts` |
+| `extractionError`                   | Short reason of a failed extraction (list badge); null otherwise                           |
 
 CSV is an **export format only**, never the storage format.
 
@@ -331,26 +333,26 @@ CSV is an **export format only**, never the storage format.
 
 The backend owns the contract. FastAPI generates OpenAPI docs automatically at `/docs`.
 
-| Endpoint                             | Status  | Purpose                                                             |
-| ------------------------------------ | ------- | ------------------------------------------------------------------- |
-| `GET /api/health`                    | built   | Liveness + version, used by Docker/web app                          |
-| `GET /api/auth/config`               | built   | Login options of this server (provider, Keycloak issuer)            |
-| `POST /api/auth/register`            | built   | Create a local account (if registration is open)                    |
-| `POST /api/auth/login`               | built   | Local or LDAP login, returns a `pkt_…` token                        |
-| `POST /api/auth/logout`              | built   | Revoke the local token                                              |
-| `GET /api/auth/me`                   | built   | The logged-in user (local, LDAP or Keycloak token)                  |
-| `POST /api/items`                    | built   | Sync a saved item; queues extraction (status `pending`)             |
-| `GET /api/items`                     | built   | List the user's items: paged, `q`, `category`, `tag`, `sort`        |
-| `GET /api/items/facets`              | built   | Categories and tags in use (filter selects)                         |
-| `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)                             |
-| `POST /api/items/{id}/extract`       | built   | Queue extraction again (owner only; answers `pending`)              |
-| `PATCH /api/items/{id}`              | built   | Edit tags and note (owner only)                                     |
-| `PUT /api/items/{id}/recipe`         | built   | Save an edited recipe, status `done` (ADR 0009)                     |
-| `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON (status `ok` or `done`)             |
-| `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie (ADR 0007)                                  |
-| `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                                          |
-| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes; `?format=markdown` (ADR 0011) |
-| `GET /api/items/export.csv`          | planned | Export the whole item list as CSV                                   |
+| Endpoint                             | Status  | Purpose                                                                                                        |
+| ------------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`                    | built   | Liveness + version, used by Docker/web app                                                                     |
+| `GET /api/auth/config`               | built   | Login options of this server (provider, Keycloak issuer)                                                       |
+| `POST /api/auth/register`            | built   | Create a local account (if registration is open)                                                               |
+| `POST /api/auth/login`               | built   | Local or LDAP login, returns a `pkt_…` token                                                                   |
+| `POST /api/auth/logout`              | built   | Revoke the local token                                                                                         |
+| `GET /api/auth/me`                   | built   | The logged-in user (local, LDAP or Keycloak token)                                                             |
+| `POST /api/items`                    | built   | Sync a saved item; queues extraction (status `pending`)                                                        |
+| `GET /api/items`                     | built   | List the user's items: paged, `q`, `category`, `tag`, `sort`; each item carries the status-badge summary (#50) |
+| `GET /api/items/facets`              | built   | Categories and tags in use (filter selects)                                                                    |
+| `GET /api/items/{id}/recipe`         | built   | Extraction status + recipe (owner only)                                                                        |
+| `POST /api/items/{id}/extract`       | built   | Queue extraction again (owner only; answers `pending`)                                                         |
+| `PATCH /api/items/{id}`              | built   | Edit tags and note (owner only)                                                                                |
+| `PUT /api/items/{id}/recipe`         | built   | Save an edited recipe, status `done` (ADR 0009)                                                                |
+| `GET /api/items/{id}/export/mealie`  | built   | Download schema.org/Recipe JSON (status `ok` or `done`)                                                        |
+| `POST /api/items/{id}/export/mealie` | built   | Push a recipe to Mealie (ADR 0007)                                                                             |
+| `GET /api/items/{id}/export/csv`     | built   | Download one recipe as CSV                                                                                     |
+| `POST /api/shopping-list`            | built   | Merge ingredients of several recipes; `?format=markdown` (ADR 0011)                                            |
+| `GET /api/items/export.csv`          | planned | Export the whole item list as CSV                                                                              |
 
 ## Key design decisions
 

@@ -10,23 +10,22 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2 done except the Keycloak login in Firefox (#5); M3 and M4 under way; M5 export
-  started with recipes (Mealie JSON/CSV, manual push; #12, #13); shopping list (#14) on its
-  own branch, waiting for review.
-- **Works:** saving pages, tag filter, sorting and category management in the popup (Chromium +
-  Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
-  from JSON-LD with an optional LLM fallback, running in a background worker; web app with login,
-  list, detail view with recipe, search, filters and sorting; editing of recipes, tags and note
-  (#10); recipe export (Mealie JSON, CSV, "Send to Mealie") for recipes with status `ok` or `done`;
-  deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
-- **Next:** review and merge the export pull request (`Export-and-Mealie`, already merged with `hse/main`); whole-item
-  CSV; review the shopping list pull request (#14); update the home server (it runs the pre-#28 code).
-- **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
-  badges (#42, #43) in a real browser, also at phone width; background extraction on the real
-  server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge and the
-  discard question (#10) in a real browser; the export buttons together with the badges at phone
-  width; the Mealie push against a real Mealie instance; the shopping list (select 2-3 recipes, check
-  merged amounts, download, copy, phone width) on the real server.
+- **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
+  awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
+  list (#14) built, waiting for review; M6 started (Playwright E2E #15 in progress).
+- **Works (tested by the humans 2026-12-13, Chromium + Firefox + phone):** saving and automatic
+  sync; Keycloak login in Firefox without a per-install origin; background extraction with status
+  badges, "Try again" and backfill of old items; editing recipes, tags and note with protection of
+  edited recipes; Mealie JSON and CSV downloads; the web app at phone width and as installed PWA.
+- **Status badge (#50):** the full status badge lives in the list (web app), not the detail view.
+  `GET /api/items` carries a small summary per item (`recipeSource`, `recipeProblems`,
+  `extractionError`). The list layout still needs a real-browser and phone-width check.
+- **Next:** check the updated badges in a browser, clearer contrast and buttons (#51), shopping list
+  (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
+- **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
+  against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
+  Excel is used); the shopping list (select 2-3 recipes, check merged amounts,
+  download, copy, phone width) on the real server.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
@@ -49,6 +48,48 @@ coding agent, following `AGENTS.md`.
   coverage, builds). **Not verified:** a real browser, the clipboard on the real server (needs
   HTTPS), phone width.
 - Next: manual check by the humans; CSV variant of the list if wanted.
+
+### 2026-12-13: test phase of M2–M5 in real browsers (#5, #11)
+
+- Who: `Tsunamie1337` tested; Claude Code turned the findings into issues.
+- Setup: home server updated to `main` after PR #49; extension rebuilt and reloaded in Chromium and
+  Firefox (Firefox had still run an old build; the "Sync" settings section was missing until the
+  reload).
+- Passed: Keycloak login in Firefox without adding its origin (#41, closes #5; the first failure
+  was a wrong password, not Pocket); automatic sync after saving, offline save, setting off;
+  background extraction (fast sync, "Extracting…", backfill of items synced before extraction,
+  "Try again"); YouTube/Instagram entries get a red "No recipe" with a reason or an AI recipe;
+  edit, protection of an edited recipe against re-upload, "Extract again" with confirmation, a
+  hand-written recipe for a failed page, tags and note; Mealie JSON and CSV downloads (checked
+  the files: valid schema.org Recipe, CSV quoted correctly, umlauts intact); phone width and PWA
+  install on a real phone (#11).
+- Findings turned into issues: full badges belong in the list, not the detail view (#50); low
+  contrast, action buttons hard to see, export only in the list (#51).
+- Not tested: "Send to Mealie" against a real instance (teammate).
+
+### 2026-12-13: Status badge moves from the detail view to the list (#50)
+
+- Why: feedback from the humans' test phase. The list is where the user scans all items, but it
+  only showed red / blue / grey; yellow "Incomplete recipe", green "Confirmed" / "Complete" and the
+  source label were only in the detail view. Team decision: badge in the list, none in the detail view.
+- Backend: every `ItemResponse` (so `GET /api/items`) gets three additive fields:
+  `recipeSource` (`script` / `llm` / `manual`), `recipeProblems` (`no_steps`, `no_ingredients`,
+  `missing_amounts`) and `extractionError` (only for `failed`). They are computed from the stored
+  `extraction_data` by `backend/app/extraction/summary.py`, so the list never loads recipes. The
+  amount heuristic (`has_amount`: a digit or a unicode fraction) is the same rule as `hasAmount` in
+  `apps/web/src/itemFormat.ts`; both are tested with the same example lines. Contract snapshot
+  refreshed (`make contract-update`); old clients ignore the new fields.
+- Web: new `ExtractionBadge.tsx` used by `ItemList.tsx` (red "No recipe" + truncated reason with the
+  full text in a tooltip, yellow "Incomplete recipe" + what is missing, blue, grey, green
+  "Confirmed" / "Complete", source label). Top right of the card; on phones (<= 480 px) it moves
+  above the title so it cannot collide with the export buttons. `ItemDetail.tsx` lost its badge and
+  shows the failure reason as plain text; "Try again", "Check again", edit, extract again and the
+  exports are unchanged. The web `recipeProblems` helper is no longer used by a view (the backend
+  computes the codes) but stays, tested, as the mirror of the heuristic.
+- Verified: `make verify` and `make build-all` green (pytest 298, coverage 96.8 %; Vitest, ESLint,
+  `tsc`, Prettier, Ruff). **Not verified:** the layout in a real browser, at phone width, and on the
+  server with real data.
+- Next: the humans check the badges per state, at phone width, and the detail view without badge.
 
 ### 2026-12-08: Mealie and CSV export of a recipe (M5)
 

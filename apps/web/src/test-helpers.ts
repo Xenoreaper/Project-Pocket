@@ -60,6 +60,9 @@ export function makeItem(overrides: Partial<SyncedItem> = {}): SyncedItem {
     syncedAt: "2026-11-21T10:00:00Z",
     // Set by the recipe extraction (#29); null means "not extracted yet".
     extractionStatus: null,
+    recipeSource: null,
+    recipeProblems: [],
+    extractionError: null,
     ...overrides,
   };
 }
