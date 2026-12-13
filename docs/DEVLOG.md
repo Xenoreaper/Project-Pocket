@@ -26,6 +26,8 @@ coding agent, following `AGENTS.md`.
   `extractionError`). The list layout still needs a real-browser and phone-width check.
 - **Contrast and buttons (#51):** done in code (tokens, button variants, exports also in the detail
   view); the visual check in both browsers and at phone width is open.
+- **Tracking parameters (#22):** built and tested; stripped from the stored URL and the duplicate
+  comparison (client only); browser smoke test open.
 - **Quick save (#24):** shortcut Alt+Shift+S and "Quick-save category" built; real-browser smoke test
   (README) open.
 - **Next:** check the updated badges and the new look in a browser, shopping list
@@ -37,6 +39,22 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Tracking parameters are stripped from saved URLs (#22)
+
+- Why: duplicate detection removed only the fragment, so `?utm_source=...`, `fbclid`, YouTube `si=`
+  and similar parameters created a second record for the same page.
+- What: new pure module `apps/extension/lib/url.ts` with an explicit deny list (`utm_*`, `fbclid`,
+  `gclid`, `dclid`, `msclkid`, `yclid`, `mc_cid`, `mc_eid`, `igshid`, `igsh`, `ref_src`, `_ga`, ...;
+  `si` only on YouTube hosts). `normalizeUrl` in `storage.ts` calls it, so the cleaned URL is both
+  compared and stored (the page still works; `v`, `t`, `id`, `page`, `q` and a bare `ref` stay).
+  Old records with tracking parameters are matched through the same function and merged on the next
+  save with tags and note kept; the popup shows its usual single updated result. Client only: the
+  backend is unchanged. A page already synced under its old URL gets a new server item at the next
+  sync (the old one stays until deleted); no ADR, no backend change.
+- Verified: `make verify`, `make build-all`; unit tests for many real URLs, idempotence, kept
+  parameters and the merge. Not verified: real-browser smoke test (README).
+- Next: manual check.
 
 ### 2026-12-13: Shopping list groups the same ingredient across units (#57)
 
