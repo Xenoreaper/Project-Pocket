@@ -10,6 +10,7 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Sign-up page (#27):** built and tested; the look in a real browser is unchecked.
 - **Delete sync (#19):** built and tested (`make verify`, `make build-all`); the browser smoke test
   (README, "Smoke test for deleting synced pages") is still open. Deleting a synced page in the
   extension now deletes the server copy at the next sync (ADR 0012).
@@ -37,6 +38,21 @@ coding agent, following `AGENTS.md`.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Sign-up page in the web app (#27)
+
+- Why: local accounts could only be created with `curl`.
+- What: `SignUpView.tsx` (username, password, repeat) opens from a "Create account" button on the
+  login form, shown only when `GET /api/auth/config` has `registrationEnabled` (the backend flag
+  already existed, so no backend or contract change). Client checks mirror `RegisterRequest`;
+  errors use `aria-invalid`, `aria-describedby`, `role="alert"` and move the focus to the first
+  invalid field. Server errors (409, 403, 422) are shown. After a successful registration the app
+  logs in with the same credentials (simpler than a "now log in" step). New `registerAccount` in
+  `pocketApi.ts`; one E2E test registers through the form.
+- Verified: Vitest (`SignUpView.test.tsx`: hidden when closed, validation, mismatch, 409, success);
+  see the pull request for `make verify` and `make e2e`. Not verified: look in a real browser and
+  at phone width.
+- Next: review and manual check.
 
 ### 2026-12-13: Shopping list groups the same ingredient across units (#57)
 
