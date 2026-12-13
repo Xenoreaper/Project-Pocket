@@ -154,7 +154,8 @@ Goal: get data out of the pocket.
 - [~] Web app visual polish (#51): design tokens with measured WCAG AA contrast, button variants,
   cards and headings, export buttons in the detail view (done in code; awaits the humans' visual
   check in both browsers and at phone width)
-- [ ] End-to-end test (Playwright)
+- [ ] End-to-end test (Playwright) (#15, ADR 0010; `make e2e` and a CI job implemented, waiting
+      for review and a green CI run; extension E2E not included)
 - [ ] Error states, empty states, accessibility pass
 - [ ] Final documentation, exam-ready walkthrough, demo script
 
