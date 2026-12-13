@@ -41,6 +41,9 @@
     "/api/items/{item_id}/recipe": [
       "get",
       "put"
+    ],
+    "/api/shopping-list": [
+      "post"
     ]
   },
   "schemas": {
@@ -254,6 +257,52 @@
       "required": [
         "password",
         "username"
+      ]
+    },
+    "ShoppingLineResponse": {
+      "properties": [
+        "amount",
+        "name",
+        "sources",
+        "text",
+        "unit"
+      ],
+      "required": [
+        "amount",
+        "name",
+        "sources",
+        "text",
+        "unit"
+      ]
+    },
+    "ShoppingListRequest": {
+      "properties": [
+        "itemIds"
+      ],
+      "required": [
+        "itemIds"
+      ]
+    },
+    "ShoppingListResponse": {
+      "properties": [
+        "lines",
+        "recipes",
+        "skipped"
+      ],
+      "required": [
+        "lines",
+        "recipes",
+        "skipped"
+      ]
+    },
+    "SkippedItem": {
+      "properties": [
+        "itemId",
+        "reason"
+      ],
+      "required": [
+        "itemId",
+        "reason"
       ]
     },
     "SnapshotPayload": {

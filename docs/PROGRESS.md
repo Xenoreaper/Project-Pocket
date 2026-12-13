@@ -137,7 +137,8 @@ Goal: get data out of the pocket.
 - [x] CSV export of one recipe (the item-list CSV is a follow-up)
 - [x] Mealie export: download schema.org/Recipe JSON and manual push via Mealie's REST API
       (URL + token from environment, never committed)
-- [ ] Shopping-list export (later)
+- [x] Shopping-list export: merge ingredients of selected recipes, Markdown download and copy
+      (#14, ADR 0011; manual browser check open)
 - [x] Tests for every exporter; no real Mealie instance required in tests
 
 **Acceptance criteria:**

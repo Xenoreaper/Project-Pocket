@@ -35,6 +35,8 @@ export const API_ROUTES = {
   // `GET` downloads Mealie JSON, `POST` sends the recipe to Mealie; see `mealieExportRoute`.
   itemMealieExport: "/api/items/{item_id}/export/mealie",
   itemCsvExport: "/api/items/{item_id}/export/csv",
+  // `POST` merges the ingredients of several recipes; `?format=markdown` downloads a checklist.
+  shoppingList: "/api/shopping-list",
 } as const;
 
 /** Fill the `{item_id}` placeholder of a route template for one item. */
@@ -63,6 +65,13 @@ export function mealieExportRoute(itemId: string): string {
 /** Path of `GET /api/items/{id}/export/csv` for one item. */
 export function csvExportRoute(itemId: string): string {
   return fillItemRoute(API_ROUTES.itemCsvExport, itemId);
+}
+
+/** Path of `POST /api/shopping-list`; `"markdown"` adds `?format=markdown` (a file download). */
+export function shoppingListRoute(format: "json" | "markdown" = "json"): string {
+  return format === "markdown"
+    ? `${API_ROUTES.shoppingList}?format=markdown`
+    : API_ROUTES.shoppingList;
 }
 
 /**
@@ -229,6 +238,35 @@ export interface MealiePushResponse {
   slug: string;
 }
 
+/** Body of `POST /api/shopping-list`: the IDs of the saved pages to shop for (1 to 50). */
+export interface ShoppingListRequest {
+  itemIds: string[];
+}
+
+/** One merged line of the shopping list. `text` is the whole line ("650 g Mehl"). */
+export interface ShoppingLineResponse {
+  amount: string | null;
+  unit: string | null;
+  name: string;
+  text: string;
+  /** Names of the recipes the line came from. */
+  sources: string[];
+}
+
+/** An ID that contributed no recipe: "no_recipe" (not extracted) or "not_found". */
+export interface SkippedItem {
+  itemId: string;
+  reason: "no_recipe" | "not_found";
+}
+
+/** Response of `POST /api/shopping-list`. */
+export interface ShoppingListResponse {
+  lines: ShoppingLineResponse[];
+  /** Names of the recipes used, in the order of the request. */
+  recipes: string[];
+  skipped: SkippedItem[];
+}
+
 /** Response of `GET /api/items`: one page of results plus the total count. */
 export interface ItemListResponse {
   items: SyncedItem[];
@@ -379,6 +417,34 @@ export function isRecipeResponse(value: unknown): value is RecipeResponse {
 /** Type guard for `POST /api/items/{id}/export/mealie`. */
 export function isMealiePushResponse(value: unknown): value is MealiePushResponse {
   return isRecord(value) && typeof value.slug === "string" && value.slug.length > 0;
+}
+
+/** Type guard for `POST /api/shopping-list` (JSON format). */
+export function isShoppingListResponse(value: unknown): value is ShoppingListResponse {
+  const isStringOrNull = (entry: unknown) => entry === null || typeof entry === "string";
+  return (
+    isRecord(value) &&
+    Array.isArray(value.lines) &&
+    value.lines.every(
+      (line) =>
+        isRecord(line) &&
+        isStringOrNull(line.amount) &&
+        isStringOrNull(line.unit) &&
+        typeof line.name === "string" &&
+        typeof line.text === "string" &&
+        Array.isArray(line.sources) &&
+        line.sources.every((source) => typeof source === "string"),
+    ) &&
+    Array.isArray(value.recipes) &&
+    value.recipes.every((name) => typeof name === "string") &&
+    Array.isArray(value.skipped) &&
+    value.skipped.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry.itemId === "string" &&
+        (entry.reason === "no_recipe" || entry.reason === "not_found"),
+    )
+  );
 }
 
 /** Type guard for `GET /api/items`. */

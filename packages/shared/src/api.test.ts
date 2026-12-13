@@ -12,7 +12,9 @@ import {
   isItemFacets,
   isItemListResponse,
   extractRoute,
+  shoppingListRoute,
   isMealiePushResponse,
+  isShoppingListResponse,
   itemRoute,
   isRecipeResponse,
   mealieExportRoute,
@@ -172,6 +174,8 @@ describe("isRecipeResponse / recipeRoute", () => {
     expect(itemRoute("a b")).toBe("/api/items/a%20b");
     expect(mealieExportRoute("a b")).toBe("/api/items/a%20b/export/mealie");
     expect(csvExportRoute("a b")).toBe("/api/items/a%20b/export/csv");
+    expect(shoppingListRoute()).toBe("/api/shopping-list");
+    expect(shoppingListRoute("markdown")).toBe("/api/shopping-list?format=markdown");
   });
 
   it("adds discard_edit only when the user confirmed it", () => {
@@ -186,6 +190,37 @@ describe("isMealiePushResponse", () => {
     expect(isMealiePushResponse({ slug: "" })).toBe(false);
     expect(isMealiePushResponse({ slug: 42 })).toBe(false);
     expect(isMealiePushResponse(null)).toBe(false);
+  });
+});
+
+describe("isShoppingListResponse", () => {
+  const valid = {
+    lines: [
+      { amount: "650", unit: "g", name: "Mehl", text: "650 g Mehl", sources: ["Pasta", "Brot"] },
+      { amount: null, unit: null, name: "Salz", text: "Salz", sources: ["Pasta"] },
+    ],
+    recipes: ["Pasta", "Brot"],
+    skipped: [{ itemId: "x", reason: "not_found" }],
+  };
+
+  it("accepts a list with amounts, text lines and skipped items", () => {
+    expect(isShoppingListResponse(valid)).toBe(true);
+    expect(isShoppingListResponse({ lines: [], recipes: [], skipped: [] })).toBe(true);
+  });
+
+  it("rejects wrong shapes", () => {
+    expect(isShoppingListResponse(null)).toBe(false);
+    expect(isShoppingListResponse({ ...valid, lines: "no" })).toBe(false);
+    expect(isShoppingListResponse({ ...valid, recipes: [1] })).toBe(false);
+    expect(isShoppingListResponse({ ...valid, skipped: [{ itemId: "x", reason: "other" }] })).toBe(
+      false,
+    );
+    expect(isShoppingListResponse({ ...valid, lines: [{ ...valid.lines[0], amount: 650 }] })).toBe(
+      false,
+    );
+    expect(isShoppingListResponse({ ...valid, lines: [{ ...valid.lines[0], sources: [1] }] })).toBe(
+      false,
+    );
   });
 });
 

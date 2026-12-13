@@ -11,7 +11,8 @@ coding agent, following `AGENTS.md`.
 ## Current state
 
 - **Milestone:** M2 done except the Keycloak login in Firefox (#5); M3 and M4 under way; M5 export
-  started with recipes (Mealie JSON/CSV, manual push; #12, #13).
+  started with recipes (Mealie JSON/CSV, manual push; #12, #13); shopping list (#14) on its
+  own branch, waiting for review.
 - **Works:** saving pages, tag filter, sorting and category management in the popup (Chromium +
   Firefox); logout that never hangs; backend with local, Keycloak and LDAP login; recipe extraction
   from JSON-LD with an optional LLM fallback, running in a background worker; web app with login,
@@ -19,15 +20,35 @@ coding agent, following `AGENTS.md`.
   (#10); recipe export (Mealie JSON, CSV, "Send to Mealie") for recipes with status `ok` or `done`;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
 - **Next:** review and merge the export pull request (`Export-and-Mealie`, already merged with `hse/main`); whole-item
-  CSV and shopping lists (#14); update the home server (it runs the pre-#28 code).
+  CSV; review the shopping list pull request (#14); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
   badges (#42, #43) in a real browser, also at phone width; background extraction on the real
   server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge and the
   discard question (#10) in a real browser; the export buttons together with the badges at phone
-  width; the Mealie push against a real Mealie instance.
+  width; the Mealie push against a real Mealie instance; the shopping list (select 2-3 recipes, check
+  merged amounts, download, copy, phone width) on the real server.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Shopping list from several recipes (#14, M5)
+
+- New `backend/app/exporters/shopping_list.py` (pure): parses a leading amount (integers,
+  decimals with comma or dot, fractions, unicode fractions, mixed numbers) and a unit from an
+  explicit list, adds up lines with the same name and unit (g/kg and ml/l combined, nothing else
+  converted), keeps everything it does not understand as its own line and remembers which recipes
+  each line came from. Sorted alphabetically (accent-insensitive). Rules and limits: ADR 0011.
+- New `POST /api/shopping-list` (`backend/app/api/shopping_list.py`): own items only; unknown or
+  foreign IDs and items without a recipe are skipped and reported, not a 404; `?format=markdown`
+  downloads a `- [ ]` checklist. No database change.
+- Web: checkbox on recipe cards, "Shopping list (n)" button, panel with the merged list, "Download
+  as Markdown" and "Copy". Code in the new `ShoppingList.tsx` / `shopping-list.css`; `ItemList.tsx`
+  got five added lines (hook, checkbox, bar). Shared types, guard and route helper in
+  `packages/shared/src/api.ts`; contract regenerated (`make contract-update`).
+- Verified: `make verify` green (pytest with coverage, Ruff, Prettier, ESLint, tsc, Vitest with
+  coverage, builds). **Not verified:** a real browser, the clipboard on the real server (needs
+  HTTPS), phone width.
+- Next: manual check by the humans; CSV variant of the list if wanted.
 
 ### 2026-12-08: Mealie and CSV export of a recipe (M5)
 
