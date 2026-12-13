@@ -14,6 +14,7 @@
 import type { ItemFacets, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
 import { saveBlob } from "./download";
+import ExtractionBadge, { showsBadge } from "./ExtractionBadge";
 import { formatDate, safeHref, siteOf } from "./itemFormat";
 import ItemFilters from "./ItemFilters";
 import {
@@ -71,18 +72,6 @@ interface ActionNotice {
 
 /** Default message if something other than an Error was thrown. */
 const UNKNOWN_EXPORT_ERROR = "The export failed.";
-
-/**
- * Does this item get a status badge? Only failed (red), still being extracted
- * (blue) and never extracted (grey) do.
- */
-function showsBadge(item: SyncedItem): boolean {
-  return (
-    item.extractionStatus === "failed" ||
-    item.extractionStatus === "pending" ||
-    item.extractionStatus === null
-  );
-}
 
 /** Paged list of synced pages. */
 export default function ItemList({
@@ -274,16 +263,7 @@ export default function ItemList({
             const activeAction = running?.itemId === item.id ? running.action : null;
             return (
               <li key={item.id} className={`card item${showsBadge(item) ? " has-badge" : ""}`}>
-                {/* "ok" and "not_applicable" show nothing; only problems and waiting are flagged. */}
-                {item.extractionStatus === "failed" && (
-                  <span className="status-badge status-red item-badge">No recipe</span>
-                )}
-                {item.extractionStatus === "pending" && (
-                  <span className="status-badge status-blue item-badge">Extracting…</span>
-                )}
-                {item.extractionStatus === null && (
-                  <span className="status-badge status-grey item-badge">Not extracted yet</span>
-                )}
+                <ExtractionBadge item={item} />
                 <h3>
                   {href ? (
                     <a href={href} target="_blank" rel="noopener noreferrer">

@@ -116,7 +116,7 @@ Goal: the web app becomes the mobile-friendly pocket UI for browsing and editing
 
 - [x] Category/tag filters, search, sorting (#8)
 - [x] Item detail view (recipe ingredients/instructions) (#9)
-- [x] Extraction status badge (#42; tested 2026-12-13; moved fully into the list in #50)
+- [~] Extraction status badge in the list (#42, #50; updated list layout awaits manual browser check)
 - [x] Edit extracted recipes: form in the detail view, saved recipe is "done" (confirmed) and
       protected from uploads, worker and re-extraction; create a recipe by hand for a failed page
       (#10, ADR 0009; tested 2026-12-13)

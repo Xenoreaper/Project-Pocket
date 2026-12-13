@@ -10,17 +10,21 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
-- **Milestone:** M2, M3 (JSON-LD + LLM fallback + background worker) and M4 done and tested in real
-  browsers; M5 export of single recipes done (Mealie JSON, CSV, push), shopping list (#14) in
-  progress; M6 started (Playwright E2E #15 in progress).
+- **Milestone:** M2 and M3 done; M4 implemented, with the status badge's updated list layout still
+  awaiting a real-browser check; M5 export of single recipes done (Mealie JSON, CSV, push), shopping
+  list (#14) in progress; M6 started (Playwright E2E #15 in progress).
 - **Works (tested by the humans 2026-12-13, Chromium + Firefox + phone):** saving and automatic
   sync; Keycloak login in Firefox without a per-install origin; background extraction with status
   badges, "Try again" and backfill of old items; editing recipes, tags and note with protection of
   edited recipes; Mealie JSON and CSV downloads; the web app at phone width and as installed PWA.
-- **Next:** full badges in the list (#50), clearer contrast and buttons (#51), shopping list (#14),
-  Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
-- **Open checks:** "Send to Mealie" against a real Mealie instance (teammate); Excel's handling of
-  the UTF-8 CSV without BOM (only if Excel is used).
+- **Status badge (#50):** the full status badge lives in the list (web app), not the detail view.
+  `GET /api/items` carries a small summary per item (`recipeSource`, `recipeProblems`,
+  `extractionError`). The list layout still needs a real-browser and phone-width check.
+- **Next:** check the updated badges in a browser, clearer contrast and buttons (#51), shopping list
+  (#14), Playwright E2E (#15), error/empty states and accessibility (#16), final docs (#17).
+- **Open checks:** the status-badge layout in a real browser and at phone width; "Send to Mealie"
+  against a real Mealie instance (teammate); Excel's handling of the UTF-8 CSV without BOM (only if
+  Excel is used).
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
@@ -42,6 +46,30 @@ coding agent, following `AGENTS.md`.
 - Findings turned into issues: full badges belong in the list, not the detail view (#50); low
   contrast, action buttons hard to see, export only in the list (#51).
 - Not tested: "Send to Mealie" against a real instance (teammate).
+
+### 2026-12-13: Status badge moves from the detail view to the list (#50)
+
+- Why: feedback from the humans' test phase. The list is where the user scans all items, but it
+  only showed red / blue / grey; yellow "Incomplete recipe", green "Confirmed" / "Complete" and the
+  source label were only in the detail view. Team decision: badge in the list, none in the detail view.
+- Backend: every `ItemResponse` (so `GET /api/items`) gets three additive fields:
+  `recipeSource` (`script` / `llm` / `manual`), `recipeProblems` (`no_steps`, `no_ingredients`,
+  `missing_amounts`) and `extractionError` (only for `failed`). They are computed from the stored
+  `extraction_data` by `backend/app/extraction/summary.py`, so the list never loads recipes. The
+  amount heuristic (`has_amount`: a digit or a unicode fraction) is the same rule as `hasAmount` in
+  `apps/web/src/itemFormat.ts`; both are tested with the same example lines. Contract snapshot
+  refreshed (`make contract-update`); old clients ignore the new fields.
+- Web: new `ExtractionBadge.tsx` used by `ItemList.tsx` (red "No recipe" + truncated reason with the
+  full text in a tooltip, yellow "Incomplete recipe" + what is missing, blue, grey, green
+  "Confirmed" / "Complete", source label). Top right of the card; on phones (<= 480 px) it moves
+  above the title so it cannot collide with the export buttons. `ItemDetail.tsx` lost its badge and
+  shows the failure reason as plain text; "Try again", "Check again", edit, extract again and the
+  exports are unchanged. The web `recipeProblems` helper is no longer used by a view (the backend
+  computes the codes) but stays, tested, as the mirror of the heuristic.
+- Verified: `make verify` and `make build-all` green (pytest 298, coverage 96.8 %; Vitest, ESLint,
+  `tsc`, Prettier, Ruff). **Not verified:** the layout in a real browser, at phone width, and on the
+  server with real data.
+- Next: the humans check the badges per state, at phone width, and the detail view without badge.
 
 ### 2026-12-08: Mealie and CSV export of a recipe (M5)
 

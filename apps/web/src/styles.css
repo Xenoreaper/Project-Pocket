@@ -383,7 +383,12 @@ select {
   background: rgba(88, 214, 141, 0.1);
 }
 
-/* List card: badge in the top right corner; the title leaves room for it. */
+/*
+ * List card: the badge box sits in the top right corner and the title leaves room
+ * for it. The box is narrow (text wraps inside it), so it never reaches the export
+ * buttons, which are below the title. On a phone there is no room beside the title,
+ * so the box moves into the normal flow above it instead.
+ */
 .item {
   position: relative;
 }
@@ -392,42 +397,23 @@ select {
   position: absolute;
   top: 12px;
   right: 12px;
-}
-
-/* Only cards that carry a badge reserve room for it next to the title. */
-.item.has-badge h3 {
-  padding-right: 9em;
-}
-
-/* Detail header: title left, badge right; wraps below the title on a phone. */
-.detail-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px 16px;
-}
-
-.detail-header h2 {
-  flex: 1 1 14em;
-  min-width: 0;
-}
-
-.status-badge-box {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  max-width: 100%;
+  max-width: 12em;
   text-align: right;
 }
 
+/* Only cards that carry a badge reserve room for it next to the title. */
+.item.has-badge h3 {
+  padding-right: 12.5em;
+}
+
 .status-detail {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   font-size: 13px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .status-source {
@@ -436,9 +422,16 @@ select {
 }
 
 @media (max-width: 480px) {
-  .status-badge-box {
+  .item-badge {
+    position: static;
     align-items: flex-start;
+    max-width: 100%;
+    margin-bottom: 8px;
     text-align: left;
+  }
+
+  .item.has-badge h3 {
+    padding-right: 0;
   }
 }
 

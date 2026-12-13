@@ -86,6 +86,9 @@ const syncedItemKeys: KeysOf<SyncedItem> = {
   updatedAt: true,
   syncedAt: true,
   extractionStatus: true,
+  recipeSource: true,
+  recipeProblems: true,
+  extractionError: true,
 };
 const categoryFacetKeys: KeysOf<CategoryFacet> = { id: true, label: true };
 const itemFacetsKeys: KeysOf<ItemFacets> = { categories: true, tags: true };
