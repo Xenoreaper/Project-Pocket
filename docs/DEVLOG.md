@@ -10,6 +10,9 @@ coding agent, following `AGENTS.md`.
 
 ## Current state
 
+- **Storage usage and repair (#26):** built and tested (`make verify`, `make build-all`); real-browser
+  smoke test (README, "Smoke test for storage usage and repair") open.
+
 - **JSON backup (#23):** built and tested; export/import on the settings page (ADR 0014). The
   browser smoke test (README, "Smoke test for the backup") is open.
 
@@ -51,6 +54,21 @@ coding agent, following `AGENTS.md`.
 
 ## Log
 
+### 2026-12-13: Pocket storage usage and repair of invalid records (#26)
+
+- Why: quota errors and corrupted records were handled silently; users could not see either.
+- Done: `lib/storage-health.ts` (scan and repair) and a "Storage" section on the settings page.
+  Usage uses `getBytesInUse` where it exists (Chrome) and a JSON-size estimate otherwise (Firefox
+  has no such method); quota shown as the nominal 10 MB. Invalid records (wrong shape, key does not
+  match id, tombstone of a page that still exists) are listed with a reason; "Repair" asks in the
+  page, and a JSON download of the flagged records is offered first. Only page, category and
+  tombstone keys can be removed; login and settings keys are never touched.
+- Verified: Vitest (usage with and without `getBytesInUse`, each invalid kind, repair removes only
+  flagged records, connection untouched). Not verified: the real browsers (download, layout).
+- Not done: the popup does not show the usage (the settings page does); "orphaned sync states" are
+  not detectable locally and were left out.
+- Next: manual smoke test.
+
 ### 2026-12-13: JSON backup of the local pocket (#23)
 
 - Why: the pocket exists only in the browser profile; a file backup protects it without a server.
@@ -61,6 +79,7 @@ coding agent, following `AGENTS.md`.
   merge rules, preview, error path); `make verify` and `make build-all` (see the pull request).
   Not verified: real download and file picker in Chrome and Firefox (README smoke test).
 - Next: manual smoke test; conflicts expected with #22 (`storage.ts`) and #26 (options page).
+
 ### 2026-12-13: Tracking parameters are stripped from saved URLs (#22)
 
 - Why: duplicate detection removed only the fragment, so `?utm_source=...`, `fbclid`, YouTube `si=`

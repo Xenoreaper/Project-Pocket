@@ -186,10 +186,17 @@ New feature ideas are added here as ready-to-paste GitHub issue drafts before th
 Copy the title, description and acceptance criteria into GitHub Projects; do not implement directly
 from the backlog without agreeing on scope.
 
+### Storage usage and repair (#26)
+
+Built 2026-12-13 (branch `feat/26-storage-usage`): "Storage" section on the extension settings page
+(usage vs. 10 MB, largest pages, invalid records with download and confirmed repair). Open: manual
+smoke test in Chrome and Firefox (README).
+
 ### JSON backup of the local pocket (#23)
 
 Built 2026-12-13 (branch `feat/23-pocket-json-backup`): "Export pocket (JSON)" and "Import pocket"
 on the settings page, merge by normalised URL (ADR 0014). Open: manual smoke test (README).
+
 ### Strip tracking parameters (#22)
 
 Built 2026-12-13 (branch `feat/22-strip-tracking`): `lib/url.ts` deny list, applied to the stored

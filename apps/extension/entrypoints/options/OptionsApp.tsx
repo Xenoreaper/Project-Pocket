@@ -25,6 +25,7 @@ import {
   getQuickSaveShortcut,
   setQuickSaveCategory,
 } from "../../lib/quick-save";
+import StorageHealth from "./StorageHealth";
 import { extensionOrigin } from "../../lib/keycloak";
 import {
   CONNECTION_KEY,
@@ -404,6 +405,7 @@ export default function OptionsApp() {
       </section>
 
       <BackupSection />
+      <StorageHealth />
     </main>
   );
 }
