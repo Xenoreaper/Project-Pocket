@@ -21,8 +21,8 @@ The settings page has "Export pocket (JSON)" and "Import pocket". The logic is i
   "format": "project-pocket-backup",
   "version": 1,
   "exportedAt": "2026-12-13T10:00:00.000Z",
-  "pages": [ /* SavedPage records */ ],
-  "categories": [ /* custom categories only */ ],
+  "pages": [/* SavedPage records */],
+  "categories": [/* custom categories only */],
   "settings": { "autoSync": true, "quickSaveCategory": "other" }
 }
 ```
