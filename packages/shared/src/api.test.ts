@@ -70,6 +70,9 @@ function makeSyncedItem(overrides: Partial<SyncedItem> = {}): SyncedItem {
     updatedAt: "2026-11-11T10:00:00Z",
     syncedAt: "2026-11-11T15:21:22.226698Z",
     extractionStatus: "ok",
+    recipeSource: "script",
+    recipeProblems: [],
+    extractionError: null,
     ...overrides,
   };
 }
@@ -111,6 +114,35 @@ describe("isSyncedItem / isItemListResponse", () => {
 
   it("rejects an unknown category", () => {
     expect(isSyncedItem({ ...makeSyncedItem(), category: "unknown" })).toBe(false);
+  });
+
+  it("rejects bad values in the list summary fields", () => {
+    expect(isSyncedItem({ ...makeSyncedItem(), recipeSource: "magic" })).toBe(false);
+    expect(isSyncedItem({ ...makeSyncedItem(), recipeProblems: [1] })).toBe(false);
+    expect(isSyncedItem({ ...makeSyncedItem(), extractionError: 5 })).toBe(false);
+  });
+
+  it("accepts a failed item with its reason and every source", () => {
+    const failed = makeSyncedItem({
+      extractionStatus: "failed",
+      recipeSource: null,
+      extractionError: "No recipe found.",
+    });
+
+    expect(isSyncedItem(failed)).toBe(true);
+    for (const source of ["script", "llm", "manual"] as const) {
+      expect(isSyncedItem(makeSyncedItem({ recipeSource: source }))).toBe(true);
+    }
+  });
+
+  it("accepts an item from a server without the recipe summary fields", () => {
+    const { recipeSource, recipeProblems, extractionError, ...old } = makeSyncedItem();
+    void recipeSource;
+    void recipeProblems;
+    void extractionError;
+
+    expect(isSyncedItem(old)).toBe(true);
+    expect(isItemListResponse({ items: [old], total: 1 })).toBe(true);
   });
 
   it("rejects a list containing one broken item", () => {

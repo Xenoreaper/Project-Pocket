@@ -18,16 +18,43 @@ coding agent, following `AGENTS.md`.
   list, detail view with recipe, search, filters and sorting; editing of recipes, tags and note
   (#10); recipe export (Mealie JSON, CSV, "Send to Mealie") for recipes with status `ok` or `done`;
   deployment on the home server; agent harness with pull-request workflow (`docs/HARNESS.md`).
+- **Status badge (#50):** the full status badge now lives in the list (web app); the detail view has
+  none. `GET /api/items` carries a small summary per item (`recipeSource`, `recipeProblems`,
+  `extractionError`).
 - **Next:** review and merge the export pull request (`Export-and-Mealie`, already merged with `hse/main`); whole-item
   CSV and shopping lists (#14); update the home server (it runs the pre-#28 code).
 - **Open checks:** the Keycloak login in Firefox; web detail, filters and the extraction status
   badges (#42, #43) in a real browser, also at phone width; background extraction on the real
-  server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge and the
+  server (upload speed, restart, "Try again"); the edit form, the "Confirmed" badge (now in the list, #50) and the
   discard question (#10) in a real browser; the export buttons together with the badges at phone
   width; the Mealie push against a real Mealie instance.
 - **Open risk:** one laptop miscomputes Argon2 (see 2026-11-27); the home server is not affected.
 
 ## Log
+
+### 2026-12-13: Status badge moves from the detail view to the list (#50)
+
+- Why: feedback from the humans' test phase. The list is where the user scans all items, but it
+  only showed red / blue / grey; yellow "Incomplete recipe", green "Confirmed" / "Complete" and the
+  source label were only in the detail view. Team decision: badge in the list, none in the detail view.
+- Backend: every `ItemResponse` (so `GET /api/items`) gets three additive fields:
+  `recipeSource` (`script` / `llm` / `manual`), `recipeProblems` (`no_steps`, `no_ingredients`,
+  `missing_amounts`) and `extractionError` (only for `failed`). They are computed from the stored
+  `extraction_data` by `backend/app/extraction/summary.py`, so the list never loads recipes. The
+  amount heuristic (`has_amount`: a digit or a unicode fraction) is the same rule as `hasAmount` in
+  `apps/web/src/itemFormat.ts`; both are tested with the same example lines. Contract snapshot
+  refreshed (`make contract-update`); old clients ignore the new fields.
+- Web: new `ExtractionBadge.tsx` used by `ItemList.tsx` (red "No recipe" + truncated reason with the
+  full text in a tooltip, yellow "Incomplete recipe" + what is missing, blue, grey, green
+  "Confirmed" / "Complete", source label). Top right of the card; on phones (<= 480 px) it moves
+  above the title so it cannot collide with the export buttons. `ItemDetail.tsx` lost its badge and
+  shows the failure reason as plain text; "Try again", "Check again", edit, extract again and the
+  exports are unchanged. The web `recipeProblems` helper is no longer used by a view (the backend
+  computes the codes) but stays, tested, as the mirror of the heuristic.
+- Verified: `make verify` and `make build-all` green (pytest 298, coverage 96.8 %; Vitest, ESLint,
+  `tsc`, Prettier, Ruff). **Not verified:** the layout in a real browser, at phone width, and on the
+  server with real data.
+- Next: the humans check the badges per state, at phone width, and the detail view without badge.
 
 ### 2026-12-08: Mealie and CSV export of a recipe (M5)
 

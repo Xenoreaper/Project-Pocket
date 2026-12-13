@@ -8,7 +8,7 @@ import type { Recipe } from "@project-pocket/shared/api";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { formatDuration, hasAmount, recipeProblems } from "./itemFormat";
+import { formatDuration } from "./itemFormat";
 import { PAGE_SIZE } from "./ItemList";
 import { headerOf, installFetch, json, makeItem } from "./test-helpers";
 
@@ -240,37 +240,8 @@ describe("item detail view", () => {
   });
 });
 
-describe("hasAmount", () => {
-  it("accepts digits and unicode fractions", () => {
-    expect(hasAmount("200 g spaghetti")).toBe(true);
-    expect(hasAmount("½ cup sugar")).toBe(true);
-    expect(hasAmount("salt, ¼ tsp")).toBe(true);
-    expect(hasAmount("⅓ onion")).toBe(true);
-  });
-
-  it("rejects lines without a number", () => {
-    expect(hasAmount("salt")).toBe(false);
-    expect(hasAmount("a pinch of pepper")).toBe(false);
-    expect(hasAmount("")).toBe(false);
-  });
-});
-
-describe("recipeProblems", () => {
-  it("is empty for a complete recipe", () => {
-    expect(recipeProblems(makeRecipe())).toEqual([]);
-  });
-
-  it("lists every missing part", () => {
-    expect(recipeProblems(makeRecipe({ steps: [] }))).toEqual(["No instructions"]);
-    expect(recipeProblems(makeRecipe({ ingredients: [] }))).toEqual(["No ingredients"]);
-    expect(recipeProblems(makeRecipe({ ingredients: ["2 eggs", "salt"] }))).toEqual([
-      "Some ingredients have no amount",
-    ]);
-  });
-});
-
-describe("extraction status badge in the detail view", () => {
-  it("shows a red 'No recipe' badge with the reason of a failed extraction", async () => {
+describe("extraction state in the detail view (no badge since #50)", () => {
+  it("shows the failure reason as plain text and no badge", async () => {
     await openDetails(
       () =>
         json({
@@ -280,30 +251,32 @@ describe("extraction status badge in the detail view", () => {
         }),
       { extractionStatus: "failed" },
     );
-    const badge = await screen.findByText("No recipe");
-    expect(badge).toHaveClass("status-red");
-    expect(screen.getByText(/The LLM request failed\./)).toBeInTheDocument();
+    expect(await screen.findByText(/No recipe data found on this page/)).toBeInTheDocument();
+    expect(screen.getByText(/Reason: No schema.org Recipe found/)).toBeInTheDocument();
+    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
+    expect(document.querySelector(".status-badge")).toBeNull();
   });
 
-  it("shows 'No recipe' without a reason when the API sends none", async () => {
+  it("shows the plain message without a reason line when the API sends none", async () => {
     await openDetails(() => json({ status: "not_applicable", recipe: null, error: null }));
-    expect(await screen.findByText("No recipe")).toHaveClass("status-red");
+    expect(await screen.findByText(/No recipe data found on this page/)).toBeInTheDocument();
+    expect(screen.queryByText(/Reason:/)).not.toBeInTheDocument();
   });
 
-  it("shows a grey 'Not extracted yet' badge with a hint when the status is null", async () => {
+  it("shows no badge for a status that is not extracted yet", async () => {
     await openDetails(() => json({ status: null, recipe: null, error: null }));
-    expect(await screen.findByText("Not extracted yet")).toHaveClass("status-grey");
-    expect(screen.getByText(/and sync to extract it/)).toBeInTheDocument();
+    await screen.findByText(/No recipe data found on this page/);
+    expect(screen.getByText(/has not been extracted yet/)).toBeInTheDocument();
+    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
   });
 
-  it("shows a blue 'Extracting…' badge while the server works on it", async () => {
+  it("explains a pending extraction in text and offers 'Check again'", async () => {
     await openDetails(() => json({ status: "pending", recipe: null, error: null }), {
       extractionStatus: "pending",
     });
-    expect(await screen.findByText("Extracting…")).toHaveClass("status-blue");
-    expect(screen.getByText(/being extracted in the background/)).toBeInTheDocument();
-    // A pending item is not "no recipe": no red badge and no Try again button.
-    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
+    expect(await screen.findByText(/being extracted in the background/)).toBeInTheDocument();
+    expect(screen.queryByText("Extracting…")).not.toBeInTheDocument();
+    // A pending item gets no Try again button.
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -322,7 +295,7 @@ describe("extraction status badge in the detail view", () => {
     expect(await screen.findByRole("heading", { name: "Spaghetti al Pomodoro" })).toBeVisible();
   });
 
-  it("'Try again' queues a failed item and shows it as extracting", async () => {
+  it("'Try again' queues a failed item and then shows the pending text", async () => {
     let queued = false;
     const fetchMock = installFetch({
       "GET /api/items": () => json({ items: [makeItem({ extractionStatus: "failed" })], total: 1 }),
@@ -341,7 +314,7 @@ describe("extraction status badge in the detail view", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
 
-    expect(await screen.findByText("Extracting…")).toHaveClass("status-blue");
+    expect(await screen.findByText(/being extracted in the background/)).toBeInTheDocument();
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(headerOf(post?.[1], "Authorization")).toBe("Bearer pkt_stored");
   });
@@ -362,7 +335,7 @@ describe("extraction status badge in the detail view", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Item not found.");
   });
 
-  it("shows a yellow 'Incomplete recipe' badge listing what is missing", async () => {
+  it("shows the recipe without any status badge, even an incomplete one", async () => {
     await openDetails(() =>
       json({
         status: "ok",
@@ -370,76 +343,16 @@ describe("extraction status badge in the detail view", () => {
         error: null,
       }),
     );
-    expect(await screen.findByText("Incomplete recipe")).toHaveClass("status-yellow");
-    expect(screen.getByText("No instructions")).toBeInTheDocument();
-    expect(screen.getByText("Some ingredients have no amount")).toBeInTheDocument();
-    expect(screen.queryByText("No ingredients")).not.toBeInTheDocument();
-  });
-
-  it("reports missing ingredients", async () => {
-    await openDetails(() =>
-      json({ status: "ok", recipe: makeRecipe({ ingredients: [] }), error: null }),
-    );
-    expect(await screen.findByText("No ingredients")).toBeInTheDocument();
-  });
-
-  it("shows a quiet 'Complete' badge and the script source label", async () => {
-    await openDetails(() => json({ status: "ok", recipe: makeRecipe(), error: null }));
-    expect(await screen.findByText("Complete")).toHaveClass("status-green");
-    expect(screen.getByText("From page data")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Spaghetti al Pomodoro" })).toBeVisible();
     expect(screen.queryByText("Incomplete recipe")).not.toBeInTheDocument();
+    expect(screen.queryByText("Complete")).not.toBeInTheDocument();
+    expect(screen.queryByText("From page data")).not.toBeInTheDocument();
+    expect(document.querySelector(".status-badge")).toBeNull();
   });
 
-  it("labels a recipe from the LLM fallback as extracted by AI", async () => {
-    await openDetails(() =>
-      json({ status: "ok", recipe: makeRecipe({ source: "llm" }), error: null }),
-    );
-    expect(await screen.findByText("Extracted by AI")).toBeInTheDocument();
-  });
-
-  it("shows no badge while loading or after a request error", async () => {
+  it("shows no badge after a request error", async () => {
     await openDetails(() => json({ detail: "boom" }, 500));
     await screen.findByRole("alert");
-    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
-    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
-  });
-});
-
-describe("extraction status badge in the list", () => {
-  /** Render the list with one item of the given extraction status. */
-  async function renderList(extractionStatus: string | null) {
-    storePocketSession();
-    installFetch({
-      "GET /api/items": () => json({ items: [makeItem({ extractionStatus })], total: 1 }),
-    });
-    render(<App />);
-    await screen.findByRole("button", { name: "Details: Pasta" });
-  }
-
-  it("shows a red 'No recipe' badge for a failed extraction", async () => {
-    await renderList("failed");
-    expect(screen.getByText("No recipe")).toHaveClass("status-red");
-  });
-
-  it("shows a grey 'Not extracted yet' badge for status null", async () => {
-    await renderList(null);
-    expect(screen.getByText("Not extracted yet")).toHaveClass("status-grey");
-  });
-
-  it("shows a blue 'Extracting…' badge for a pending extraction", async () => {
-    await renderList("pending");
-    expect(screen.getByText("Extracting…")).toHaveClass("status-blue");
-  });
-
-  it("shows no badge for ok", async () => {
-    await renderList("ok");
-    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
-    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
-  });
-
-  it("shows no badge for not_applicable", async () => {
-    await renderList("not_applicable");
-    expect(screen.queryByText("No recipe")).not.toBeInTheDocument();
-    expect(screen.queryByText("Not extracted yet")).not.toBeInTheDocument();
+    expect(document.querySelector(".status-badge")).toBeNull();
   });
 });

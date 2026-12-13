@@ -7,11 +7,12 @@
  * Only the recipe needs a request (`GET /api/items/{id}/recipe`); while that
  * loads, fails or finds nothing, the metadata stays visible. "Edit" opens the form
  * (`ItemEditor`) for the recipe, tags and note; a saved recipe counts as confirmed.
+ * The status badge lives in the list (`ExtractionBadge`), not here.
  */
 import type { Recipe, SyncedItem } from "@project-pocket/shared/api";
 import { useEffect, useState } from "react";
 import ItemEditor from "./ItemEditor";
-import { formatDate, formatDuration, recipeProblems, safeHref, siteOf } from "./itemFormat";
+import { formatDate, formatDuration, safeHref, siteOf } from "./itemFormat";
 import { AuthExpiredError, fetchRecipe, requestExtraction } from "./pocketApi";
 
 interface ItemDetailProps {
@@ -103,75 +104,6 @@ function RecipeSection({ recipe }: { recipe: Recipe }) {
   );
 }
 
-/**
- * The status badge in the header: says whether a recipe was extracted, what
- * is missing and who extracted it. The state is always written as text, so it
- * does not depend on the colour (accessibility).
- *
- * Renders nothing while the recipe loads or the request failed (then the
- * extraction state is unknown).
- */
-function ExtractionBadge({ state }: { state: RecipeState }) {
-  if (state.status === "loading" || state.status === "error") return null;
-
-  if (state.status === "none") {
-    // "pending" = the server is extracting it in the background right now.
-    if (state.extraction === "pending") {
-      return (
-        <div className="status-badge-box">
-          <span className="status-badge status-blue">Extracting…</span>
-          <p className="status-detail">The server is reading this page. Check again in a moment.</p>
-        </div>
-      );
-    }
-    // null = synced before extraction existed; anything else = no usable recipe.
-    if (state.extraction === null) {
-      return (
-        <div className="status-badge-box">
-          <span className="status-badge status-grey">Not extracted yet</span>
-          <p className="status-detail">Save the page again and sync to extract it.</p>
-        </div>
-      );
-    }
-    return (
-      <div className="status-badge-box">
-        <span className="status-badge status-red">No recipe</span>
-        {state.reason && <p className="status-detail">{state.reason}</p>}
-      </div>
-    );
-  }
-
-  // "done" = the user edited and so confirmed the recipe (ADR 0009): always green, text first.
-  if (state.extraction === "done") {
-    return (
-      <div className="status-badge-box">
-        <span className="status-badge status-green">Confirmed</span>
-        <span className="status-source">Edited by you</span>
-      </div>
-    );
-  }
-  const problems = recipeProblems(state.recipe);
-  // "llm" = guessed by the AI fallback, "script" = read from the page's own data.
-  const source = state.recipe.source === "llm" ? "Extracted by AI" : "From page data";
-  return (
-    <div className="status-badge-box">
-      {problems.length > 0 ? (
-        <>
-          <span className="status-badge status-yellow">Incomplete recipe</span>
-          <ul className="status-detail">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <span className="status-badge status-green">Complete</span>
-      )}
-      <span className="status-source">{source}</span>
-    </div>
-  );
-}
-
 /** Detail view of one item, with its recipe. */
 export default function ItemDetail({
   item: openedItem,
@@ -233,7 +165,7 @@ export default function ItemDetail({
 
   /**
    * "Try again" for a failed extraction: ask the server to queue the item once
-   * more, then reload; the badge then shows "Extracting…" until the worker is done.
+   * more, then reload; the view then shows "Extracting…" until the worker is done.
    */
   function extractAgain(discardEdit = false) {
     setConfirmingDiscard(false);
@@ -279,10 +211,7 @@ export default function ItemDetail({
       </button>
 
       <section className="card">
-        <div className="detail-header">
-          <h2>{item.title}</h2>
-          <ExtractionBadge state={state} />
-        </div>
+        <h2>{item.title}</h2>
         <p className="muted">
           {siteOf(item)} · saved {formatDate(item.savedAt)}
         </p>
@@ -354,6 +283,14 @@ export default function ItemDetail({
               No recipe data found on this page. The page may not contain a recipe in a format
               Pocket can read.
             </p>
+            {/* null = synced before extraction existed (the list shows "Not extracted yet"). */}
+            {state.extraction === null && (
+              <p className="muted">It has not been extracted yet. Save the page again and sync.</p>
+            )}
+            {/* Why it failed (the server's short reason); the status badge lives in the list. */}
+            {state.extraction === "failed" && state.reason && (
+              <p className="muted">Reason: {state.reason}</p>
+            )}
             {state.extraction === "failed" && (
               <button type="button" className="secondary" onClick={() => extractAgain()}>
                 Try again
