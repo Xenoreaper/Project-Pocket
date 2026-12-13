@@ -105,6 +105,20 @@ export async function loginWithPassword(credentials: Credentials): Promise<Login
   return body;
 }
 
+/**
+ * `POST /api/auth/register`: create a local account. The answer (the new user)
+ * is not needed: the caller logs in right afterwards.
+ *
+ * @throws ApiError 403 (registration closed), 409 (name taken), 422 (invalid input)
+ */
+export async function registerAccount(credentials: Credentials): Promise<void> {
+  await request(API_ROUTES.register, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials),
+  });
+}
+
 /** `POST /api/auth/logout`: invalidate a Pocket token. Best effort, never throws. */
 export async function logoutOnServer(token: string): Promise<void> {
   try {
@@ -280,6 +294,27 @@ export async function updateItem(
     throw new ApiError("The server sent an unexpected item.", 0);
   }
   return body;
+}
+
+/**
+ * `DELETE /api/items/{id}`: remove one saved page (and its recipe) from the server.
+ *
+ * The server answers 204 without a body. Only the server copy is removed; the
+ * browser extension keeps its own copy (ADR 0012).
+ *
+ * @throws AuthExpiredError when the server refuses the token (HTTP 401)
+ * @throws ApiError for other failures (404 if the item is not the user's or is already gone)
+ */
+export async function deleteItem(token: string, itemId: string): Promise<void> {
+  try {
+    await request(itemRoute(itemId), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new AuthExpiredError();
+    throw error;
+  }
 }
 
 /**
