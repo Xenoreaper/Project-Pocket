@@ -29,6 +29,7 @@ import {
   serverIdOf,
   updatePage,
 } from "../../lib/storage";
+import { openSidePanel } from "../../lib/side-panel";
 import CategoryManager from "./CategoryManager";
 import ConnectionStatus from "./ConnectionStatus";
 import PageCard from "./PageCard";
@@ -48,7 +49,8 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Main popup component.
+ * Main popup component. The side panel renders the same component with
+ * `layout="sidepanel"`: wider, no height limit, no "open in side panel" button.
  *
  * React hooks used here:
  * - `useState` keeps data and form state;
@@ -56,7 +58,7 @@ function errorMessage(error: unknown): string {
  * - `useMemo` derives the visible list without recomputing on every render;
  * - `useCallback` keeps the reload function stable for the effect.
  */
-export default function App() {
+export default function App({ layout = "popup" }: { layout?: "popup" | "sidepanel" }) {
   const [pages, setPages] = useState<SavedPage[]>([]);
   const [categories, setCategories] = useState<CategoryDefinition[]>([]);
   const [loading, setLoading] = useState(true);
@@ -251,10 +253,26 @@ export default function App() {
     return runMutation(() => deleteCategory(id, moveTo));
   }
 
+  /**
+   * Open the side panel, then close the popup (Chrome keeps it open otherwise).
+   * Must stay a direct click handler: both browsers require a user gesture.
+   */
+  async function handleOpenSidePanel(): Promise<void> {
+    try {
+      if (await openSidePanel()) {
+        window.close();
+      } else {
+        setError("This browser has no side panel.");
+      }
+    } catch (openError) {
+      setError(errorMessage(openError));
+    }
+  }
+
   const pageCountLabel = `${pages.length} saved ${pages.length === 1 ? "page" : "pages"}`;
 
   return (
-    <main className="popup">
+    <main className={layout === "sidepanel" ? "popup sidepanel" : "popup"}>
       <header className="header">
         <div>
           <h1>Project Pocket</h1>
@@ -264,6 +282,16 @@ export default function App() {
           {pages.length}
         </span>
       </header>
+
+      {layout === "popup" && (
+        <button
+          type="button"
+          className="side-panel-button"
+          onClick={() => void handleOpenSidePanel()}
+        >
+          Open in side panel
+        </button>
+      )}
 
       <ConnectionStatus connection={connection} unsyncedCount={pages.filter(needsSync).length} />
 

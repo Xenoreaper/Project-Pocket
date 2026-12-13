@@ -37,6 +37,17 @@ body {
   padding: 16px;
 }
 
+/* Side panel: the same UI, filling the panel instead of a fixed popup size. */
+.popup.sidepanel {
+  width: auto;
+  max-height: none;
+  min-height: 100vh;
+}
+
+.side-panel-button {
+  margin-bottom: 12px;
+}
+
 h1,
 h2 {
   margin: 0;

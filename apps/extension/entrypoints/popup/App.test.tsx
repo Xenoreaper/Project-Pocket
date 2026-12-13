@@ -667,6 +667,31 @@ describe("popup tag filter and sorting", () => {
   });
 });
 
+describe("open in side panel", () => {
+  it("shows the button in the popup and opens the panel on click", async () => {
+    const open = vi.fn().mockResolvedValue(undefined);
+    const fake = fakeBrowser as unknown as Record<string, unknown>;
+    fake.sidebarAction = { open };
+    vi.spyOn(window, "close").mockImplementation(() => undefined);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open in side panel" }));
+    await waitFor(() => expect(open).toHaveBeenCalled());
+    delete fake.sidebarAction;
+  });
+
+  it("explains when the browser has no side panel", async () => {
+    // The fake browser ships a stub `sidePanel`; remove it to mimic an old browser.
+    delete (fakeBrowser as unknown as Record<string, unknown>).sidePanel;
+    render(<App />);
+
+    // Wait until loading is done, or the initial load would clear the error.
+    await waitFor(() => expect(screen.queryByText("Loading your pocket…")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Open in side panel" }));
+    expect(await screen.findByText("This browser has no side panel.")).toBeInTheDocument();
+  });
+});
+
 describe("auto sync hint", () => {
   /** Store a connection so the popup shows the sync row. */
   async function connect(): Promise<void> {
