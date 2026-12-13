@@ -193,7 +193,7 @@ describe("filters and search", () => {
 
     fireEvent.change(screen.getByLabelText("Category"), { target: { value: "diy" } });
 
-    expect(await screen.findByText("No pages match these filters.")).toBeInTheDocument();
+    expect(await screen.findByText(/No pages match these filters\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reset filters" })).toBeInTheDocument();
   });
 
