@@ -30,15 +30,6 @@ interface Notice {
 /** Default message if something other than an Error was thrown. */
 const UNKNOWN_EXPORT_ERROR = "The export failed.";
 
-/**
- * True if the item has a recipe the server can export ("ok" = extracted, "done" =
- * edited by the user). The backend answers 409 for every other status, so callers
- * hide the buttons instead.
- */
-export function canExportItem(item: SyncedItem): boolean {
-  return item.extractionStatus === "ok" || item.extractionStatus === "done";
-}
-
 interface ExportActionsProps {
   /** The item whose recipe is exported (only its `id` is used). */
   item: SyncedItem;
@@ -93,7 +84,9 @@ export default function ExportActions({ item, getToken, onExpired }: ExportActio
 
   const busy = running !== null;
   return (
-    <div className="export-actions">
+    // Every list card has the same three buttons. The group name tells a screen reader
+    // user which recipe they belong to, without changing the button names.
+    <div className="export-actions" role="group" aria-label={`Export: ${item.title}`}>
       <div className="actions">
         {/* Sending changes data in the user's Mealie, so it is the primary action. */}
         <button

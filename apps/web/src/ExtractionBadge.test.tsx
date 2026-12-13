@@ -5,7 +5,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "./App";
-import ExtractionBadge, { MAX_REASON_CHARS, showsBadge, truncate } from "./ExtractionBadge";
+import { MAX_REASON_CHARS, showsBadge, truncate } from "./badgeHelpers";
+import ExtractionBadge from "./ExtractionBadge";
 import { installFetch, json, makeItem } from "./test-helpers";
 
 describe("ExtractionBadge states", () => {
