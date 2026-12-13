@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
-import type { SavedPage } from "@project-pocket/shared";
+import type { CategoryDefinition, SavedPage } from "@project-pocket/shared";
 import { setAutoSync } from "./auto-sync";
 import {
   BACKUP_FORMAT,
@@ -69,7 +69,7 @@ async function store(page: SavedPage): Promise<void> {
 }
 
 const OTHER_ID = "22222222-2222-4222-8222-222222222222";
-const categories = [{ id: "other", label: "Other" }];
+const categories: CategoryDefinition[] = [{ id: "other", label: "Other" }];
 
 describe("export", () => {
   it("contains pages, custom categories and settings but no login", async () => {
